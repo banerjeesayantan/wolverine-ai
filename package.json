@@ -6,7 +6,7 @@
     "dev": "next dev --turbopack",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "next lint --dir app --dir components --dir lib --dir actions --dir services --dir hooks --dir data --dir emails --dir tests",
     "email": "email dev",
     "postinstall": "prisma generate",
     "test": "vitest run"
