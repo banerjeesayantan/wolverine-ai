@@ -1,4 +1,5 @@
 import { signedAmount } from "@/lib/money";
+import { audit } from "./ledger";
 import { calculateNextRecurringDate, isTransactionDue } from "./recurrence";
 
 /**
@@ -32,6 +33,10 @@ export async function processRecurringTransaction(db, { transactionId, userId, n
         accountId: template.accountId,
         isRecurring: false,
       },
+    });
+    await audit(tx, {
+      userId, transactionId: created.id, action: "CREATE", actor: "system",
+      after: { id: created.id, type: created.type, amount: String(template.amount), category: created.category, accountId: created.accountId, recurringSource: template.id },
     });
     await tx.account.update({
       where: { id: template.accountId },

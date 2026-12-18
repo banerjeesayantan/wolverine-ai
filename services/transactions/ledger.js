@@ -1,10 +1,21 @@
 import { NotFoundError } from "@/lib/errors";
-import { D, signedAmount } from "@/lib/money";
+import { D, signedAmount, toDecimal } from "@/lib/money";
 import { calculateNextRecurringDate } from "./recurrence";
 
 // All functions take `db` (a Prisma client) so they are testable and always run
 // their related writes inside ONE database transaction. Balances change only via
 // atomic `increment`, never read-modify-write, so concurrent writes cannot lose updates.
+
+const snap = (t) => ({
+  id: t.id, type: t.type, amount: toDecimal(t.amount).toFixed(2), category: t.category,
+  date: new Date(t.date).toISOString(), accountId: t.accountId, description: t.description ?? null,
+  isRecurring: !!t.isRecurring,
+});
+
+// Audit rows are written inside the same DB transaction as the change they describe:
+// a change can never exist without its history, and a failed audit rolls the change back.
+export const audit = (tx, { userId, transactionId, action, before = null, after = null, actor = "user" }) =>
+  tx.transactionAudit.create({ data: { userId, transactionId, action, before, after, actor } });
 
 const increment = (amount) => ({ balance: { increment: amount.toString() } });
 
@@ -43,17 +54,18 @@ function dataFrom(input) {
   };
 }
 
-export async function createTransactionForUser(db, userId, input) {
+export async function createTransactionForUser(db, userId, input, { actor = "user" } = {}) {
   return db.$transaction(async (tx) => {
     const account = await tx.account.findFirst({ where: { id: input.accountId, userId } });
     if (!account) throw new NotFoundError("Account not found");
     const created = await tx.transaction.create({ data: { ...dataFrom(input), userId } });
+    await audit(tx, { userId, transactionId: created.id, action: "CREATE", after: snap(created), actor });
     await tx.account.update({ where: { id: account.id }, data: increment(signedAmount(input.type, input.amount)) });
     return created;
   });
 }
 
-export async function updateTransactionForUser(db, userId, transactionId, input) {
+export async function updateTransactionForUser(db, userId, transactionId, input, { actor = "user" } = {}) {
   return db.$transaction(async (tx) => {
     const original = await tx.transaction.findFirst({ where: { id: transactionId, userId } });
     if (!original) throw new NotFoundError("Transaction not found");
@@ -69,6 +81,7 @@ export async function updateTransactionForUser(db, userId, transactionId, input)
       where: { id: transactionId, userId },
       data: { ...dataFrom(input), ...scheduleForUpdate(original, input) },
     });
+    await audit(tx, { userId, transactionId, action: "UPDATE", before: snap(original), after: snap(updated), actor });
 
     if (original.accountId === input.accountId) {
       const delta = newEffect.minus(oldEffect);
@@ -82,7 +95,7 @@ export async function updateTransactionForUser(db, userId, transactionId, input)
   });
 }
 
-export async function deleteTransactionsForUser(db, userId, ids) {
+export async function deleteTransactionsForUser(db, userId, ids, { actor = "user" } = {}) {
   const uniqueIds = [...new Set(ids)];
   return db.$transaction(async (tx) => {
     const owned = await tx.transaction.findMany({ where: { id: { in: uniqueIds }, userId } });
@@ -94,6 +107,7 @@ export async function deleteTransactionsForUser(db, userId, ids) {
       changeByAccount.set(t.accountId, prev.minus(signedAmount(t.type, t.amount))); // deleting reverses the effect
     }
     await tx.transaction.deleteMany({ where: { id: { in: owned.map((t) => t.id) }, userId } });
+    for (const t of owned) await audit(tx, { userId, transactionId: t.id, action: "DELETE", before: snap(t), actor });
     for (const [accountId, change] of changeByAccount) {
       if (!change.isZero()) await tx.account.update({ where: { id: accountId }, data: increment(change) });
     }

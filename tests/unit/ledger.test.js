@@ -71,9 +71,9 @@ describe("deleteTransactionsForUser", () => {
     const db = createFakeDb({
       accounts: [acct("A1", "alice", "1000.00"), acct("B1", "bob", "50.00")],
       transactions: [
-        txn({ id: "E1", userId: "alice", accountId: "A1", type: "EXPENSE", amount: "100.25" }),
-        txn({ id: "I1", userId: "alice", accountId: "A1", type: "INCOME", amount: "40.00" }),
-        txn({ id: "BX", userId: "bob", accountId: "B1", type: "EXPENSE", amount: "20.00" }),
+        txn({ date: new Date("2026-12-01T00:00:00Z"), id: "E1", userId: "alice", accountId: "A1", type: "EXPENSE", amount: "100.25" }),
+        txn({ date: new Date("2026-12-01T00:00:00Z"), id: "I1", userId: "alice", accountId: "A1", type: "INCOME", amount: "40.00" }),
+        txn({ date: new Date("2026-12-01T00:00:00Z"), id: "BX", userId: "bob", accountId: "B1", type: "EXPENSE", amount: "20.00" }),
       ],
     });
     const r = await deleteTransactionsForUser(db, "alice", ["E1", "I1", "BX", "E1"]);
@@ -113,6 +113,45 @@ describe("updateTransactionForUser: recurring schedule", () => {
     const t = await updateTransactionForUser(recurringDb(), "alice", "R1", rin({ isRecurring: false, recurringInterval: undefined }));
     expect(t.isRecurring).toBe(false);
     expect(t.nextRecurringDate).toBeNull();
+  });
+});
+
+describe("audit trail (written in the same DB transaction)", () => {
+  it("records CREATE with the resulting snapshot and actor", async () => {
+    const db = seed();
+    const t = await createTransactionForUser(db, "alice", input({ amount: "12.34" }), { actor: "agent:budget_monitor" });
+    const [row] = db._all("transactionAudit");
+    expect(row).toMatchObject({ userId: "alice", transactionId: t.id, action: "CREATE", before: null, actor: "agent:budget_monitor" });
+    expect(row.after).toMatchObject({ amount: "12.34", type: "EXPENSE", category: "food", accountId: "A1" });
+  });
+  it("records UPDATE with before and after", async () => {
+    const db = seed();
+    await updateTransactionForUser(db, "alice", "T1", input({ amount: "130.00" }));
+    const row = db._all("transactionAudit").find((a) => a.action === "UPDATE");
+    expect(row.before.amount).toBe("100.00");
+    expect(row.after.amount).toBe("130.00");
+    expect(row.actor).toBe("user");
+  });
+  it("records DELETE with the deleted snapshot (survives the transaction itself)", async () => {
+    const db = seed();
+    await deleteTransactionsForUser(db, "alice", ["T1"]);
+    expect(db._all("transaction")).toHaveLength(0);
+    const row = db._all("transactionAudit").find((a) => a.action === "DELETE");
+    expect(row).toMatchObject({ transactionId: "T1", after: null });
+    expect(row.before.amount).toBe("100.00");
+  });
+  it("a failed audit write rolls the financial change back", async () => {
+    const db = seed();
+    db._failOn("transactionAudit.create");
+    await expect(createTransactionForUser(db, "alice", input())).rejects.toThrow("injected failure");
+    expect(db._all("transaction")).toHaveLength(1);
+    expect(db._balance("A1").toString()).toBe("1000");
+    expect(db._all("transactionAudit")).toHaveLength(0);
+  });
+  it("writes no audit for rejected operations", async () => {
+    const db = seed();
+    await expect(updateTransactionForUser(db, "alice", "T1", input({ accountId: "B1" }))).rejects.toThrow();
+    expect(db._all("transactionAudit")).toHaveLength(0);
   });
 });
 

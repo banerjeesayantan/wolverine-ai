@@ -34,6 +34,10 @@ describe("processRecurringTransaction", () => {
     const tpl = db._all("transaction").find((t) => t.id === "R1");
     expect(tpl.nextRecurringDate.toISOString().slice(0, 10)).toBe("2027-01-18");
     expect(db._all("transaction")).toHaveLength(2);
+    const a = db._all("transactionAudit");
+    expect(a).toHaveLength(1);
+    expect(a[0]).toMatchObject({ action: "CREATE", actor: "system", userId: "alice" });
+    expect(a[0].after.recurringSource).toBe("R1");
   });
   it("(regression) retries and duplicate events do not double-post", async () => {
     const db = mkdb();

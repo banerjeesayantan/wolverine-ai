@@ -27,7 +27,7 @@ function applyData(row, data) {
 }
 
 export function createFakeDb({ accounts = [], transactions = [] } = {}) {
-  let store = { account: accounts.map(clone), transaction: transactions.map(clone) };
+  let store = { account: accounts.map(clone), transaction: transactions.map(clone), transactionAudit: [] };
   let nextId = 1;
   const failOn = { value: null };
 
@@ -35,6 +35,7 @@ export function createFakeDb({ accounts = [], transactions = [] } = {}) {
     findFirst: async ({ where }) => { const r = store[name].find((x) => matches(x, where)); return r ? clone(r) : null; }, // copy, like Prisma
     findMany: async ({ where } = {}) => store[name].filter((r) => matches(r, where)).map(clone),
     create: async ({ data }) => {
+      if (failOn.value === `${name}.create`) throw new Error("injected failure");
       const row = { id: `gen-${nextId++}`, status: "COMPLETED", ...data };
       if (name === "transaction") row.amount = new D(row.amount);
       store[name].push(row);
@@ -63,8 +64,9 @@ export function createFakeDb({ accounts = [], transactions = [] } = {}) {
   const db = {
     account: table("account"),
     transaction: table("transaction"),
+    transactionAudit: table("transactionAudit"),
     $transaction: async (fn) => {
-      const snapshot = { account: store.account.map(clone), transaction: store.transaction.map(clone) };
+      const snapshot = { account: store.account.map(clone), transaction: store.transaction.map(clone), transactionAudit: store.transactionAudit.map(clone) };
       try {
         return await fn(db);
       } catch (e) {
