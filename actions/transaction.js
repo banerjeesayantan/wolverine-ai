@@ -119,6 +119,6 @@ export async function scanReceipt(file) {
     // Model output is untrusted: schema-validated and normalised before it reaches the form.
     return parseReceiptResponse(result.response.text());
   } catch (error) {
-    throw toSafeError(error, "scanReceipt");
+    return { success: false, error: toSafeError(error, "scanReceipt").message };
   }
 }
