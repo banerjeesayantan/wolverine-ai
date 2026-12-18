@@ -14,6 +14,23 @@ function recurrenceFields(input) {
     : { isRecurring: false, recurringInterval: null, nextRecurringDate: null };
 }
 
+/**
+ * On edit, keep the existing schedule unless the date or interval actually changed.
+ * Recomputing from the original date on every edit could land in the past and
+ * trigger an unwanted extra posting on the next cron run.
+ */
+function scheduleForUpdate(original, input) {
+  if (!input.isRecurring) return recurrenceFields(input);
+  const unchanged =
+    original.isRecurring &&
+    original.nextRecurringDate &&
+    original.recurringInterval === input.recurringInterval &&
+    new Date(original.date).getTime() === input.date.getTime();
+  return unchanged
+    ? { isRecurring: true, recurringInterval: input.recurringInterval, nextRecurringDate: original.nextRecurringDate }
+    : recurrenceFields(input);
+}
+
 function dataFrom(input) {
   return {
     type: input.type,
@@ -50,7 +67,7 @@ export async function updateTransactionForUser(db, userId, transactionId, input)
 
     const updated = await tx.transaction.update({
       where: { id: transactionId, userId },
-      data: dataFrom(input),
+      data: { ...dataFrom(input), ...scheduleForUpdate(original, input) },
     });
 
     if (original.accountId === input.accountId) {

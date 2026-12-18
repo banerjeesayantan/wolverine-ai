@@ -86,3 +86,33 @@ describe("deleteTransactionsForUser", () => {
     expect((await deleteTransactionsForUser(seed(), "alice", ["nope"])).deleted).toBe(0);
   });
 });
+
+describe("updateTransactionForUser: recurring schedule", () => {
+  const D0 = new Date("2026-01-01T00:00:00Z");
+  const NEXT = new Date("2027-01-15T00:00:00Z"); // a schedule already advanced by earlier postings
+  const recurringDb = () => createFakeDb({
+    accounts: [acct("A1", "alice", "1000.00")],
+    transactions: [txn({ id: "R1", userId: "alice", accountId: "A1", type: "EXPENSE", amount: "10.00", category: "bills", date: D0, isRecurring: true, recurringInterval: "MONTHLY", nextRecurringDate: NEXT })],
+  });
+  const rin = (o = {}) => input({ amount: "10.00", date: "2026-01-01T00:00:00Z", category: "bills", isRecurring: true, recurringInterval: "MONTHLY", ...o });
+
+  it("(regression) editing only the amount keeps the advanced schedule", async () => {
+    const db = recurringDb();
+    const t = await updateTransactionForUser(db, "alice", "R1", rin({ amount: "12.00" }));
+    expect(t.nextRecurringDate.toISOString()).toBe(NEXT.toISOString());
+  });
+  it("recomputes when the interval changes", async () => {
+    const t = await updateTransactionForUser(recurringDb(), "alice", "R1", rin({ recurringInterval: "WEEKLY" }));
+    expect(t.nextRecurringDate.toISOString().slice(0, 10)).toBe("2026-01-08");
+  });
+  it("recomputes when the date changes", async () => {
+    const t = await updateTransactionForUser(recurringDb(), "alice", "R1", rin({ date: "2026-03-01T00:00:00Z" }));
+    expect(t.nextRecurringDate.toISOString().slice(0, 10)).toBe("2026-04-01");
+  });
+  it("clears the schedule when recurring is turned off", async () => {
+    const t = await updateTransactionForUser(recurringDb(), "alice", "R1", rin({ isRecurring: false, recurringInterval: undefined }));
+    expect(t.isRecurring).toBe(false);
+    expect(t.nextRecurringDate).toBeNull();
+  });
+});
+
