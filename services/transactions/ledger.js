@@ -1,0 +1,85 @@
+import { NotFoundError } from "@/lib/errors";
+import { D, signedAmount } from "@/lib/money";
+import { calculateNextRecurringDate } from "./recurrence";
+
+// All functions take `db` (a Prisma client) so they are testable and always run
+// their related writes inside ONE database transaction. Balances change only via
+// atomic `increment`, never read-modify-write, so concurrent writes cannot lose updates.
+
+const increment = (amount) => ({ balance: { increment: amount.toString() } });
+
+function recurrenceFields(input) {
+  return input.isRecurring
+    ? { isRecurring: true, recurringInterval: input.recurringInterval, nextRecurringDate: calculateNextRecurringDate(input.date, input.recurringInterval) }
+    : { isRecurring: false, recurringInterval: null, nextRecurringDate: null };
+}
+
+function dataFrom(input) {
+  return {
+    type: input.type,
+    amount: input.amount.toFixed(2),
+    description: input.description,
+    date: input.date,
+    category: input.category,
+    accountId: input.accountId,
+    ...recurrenceFields(input),
+  };
+}
+
+export async function createTransactionForUser(db, userId, input) {
+  return db.$transaction(async (tx) => {
+    const account = await tx.account.findFirst({ where: { id: input.accountId, userId } });
+    if (!account) throw new NotFoundError("Account not found");
+    const created = await tx.transaction.create({ data: { ...dataFrom(input), userId } });
+    await tx.account.update({ where: { id: account.id }, data: increment(signedAmount(input.type, input.amount)) });
+    return created;
+  });
+}
+
+export async function updateTransactionForUser(db, userId, transactionId, input) {
+  return db.$transaction(async (tx) => {
+    const original = await tx.transaction.findFirst({ where: { id: transactionId, userId } });
+    if (!original) throw new NotFoundError("Transaction not found");
+
+    // Destination account must belong to the same user (prevents moving funds onto someone else's account).
+    const target = await tx.account.findFirst({ where: { id: input.accountId, userId } });
+    if (!target) throw new NotFoundError("Account not found");
+
+    const oldEffect = signedAmount(original.type, original.amount);
+    const newEffect = signedAmount(input.type, input.amount);
+
+    const updated = await tx.transaction.update({
+      where: { id: transactionId, userId },
+      data: dataFrom(input),
+    });
+
+    if (original.accountId === input.accountId) {
+      const delta = newEffect.minus(oldEffect);
+      if (!delta.isZero()) await tx.account.update({ where: { id: input.accountId }, data: increment(delta) });
+    } else {
+      // Moved between accounts: reverse on the old one, apply on the new one.
+      await tx.account.update({ where: { id: original.accountId }, data: increment(oldEffect.neg()) });
+      await tx.account.update({ where: { id: input.accountId }, data: increment(newEffect) });
+    }
+    return updated;
+  });
+}
+
+export async function deleteTransactionsForUser(db, userId, ids) {
+  const uniqueIds = [...new Set(ids)];
+  return db.$transaction(async (tx) => {
+    const owned = await tx.transaction.findMany({ where: { id: { in: uniqueIds }, userId } });
+    if (owned.length === 0) return { deleted: 0 };
+
+    const changeByAccount = new Map();
+    for (const t of owned) {
+      const prev = changeByAccount.get(t.accountId) ?? new D(0);
+      changeByAccount.set(t.accountId, prev.minus(signedAmount(t.type, t.amount))); // deleting reverses the effect
+    }
+    await tx.transaction.deleteMany({ where: { id: { in: owned.map((t) => t.id) }, userId } });
+    for (const [accountId, change] of changeByAccount) {
+      if (!change.isZero()) await tx.account.update({ where: { id: accountId }, data: increment(change) });
+    }
+    return { deleted: owned.length };
+  });
+}
