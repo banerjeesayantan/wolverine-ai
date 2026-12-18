@@ -20,6 +20,14 @@ Each item below was traced in the original source and now has a fix. "Test" name
 | 12 | Raw `error.message` returned to clients | `toSafeError`: known errors pass through, others logged and masked | — |
 | 13 | Arcjet: 10 writes/hour for everything; bot rule blocked monitors | 120/hour writes, 10/hour AI, monitors allowed | — |
 
+## Review follow-ups (branch `feat/phase-3-backend-security`, after `d58f18c`)
+- `.env.example` was silently excluded by `.gitignore` (`.env*`); fixed.
+- Editing a recurring transaction recomputed its schedule from the original date (could trigger an extra posting); schedule is now preserved unless date/interval change. 4 tests.
+- Next.js hides messages of errors *thrown* from server actions in production; create/update transaction, create account and receipt scan now return `{ success:false, error }` and `useFetch` toasts it.
+- `npm run lint` skipped `actions/` and `services/`; script now covers all source folders. CI also runs `next build`.
+- Added guard tests: every server action must call `requireUser()` first; no `"use server"` outside `actions/`; removed endpoints stay removed (verified by mutation).
+- Dependency audit: see `docs/dependency-audit.md` (55 → 23; production 31 → 5).
+
 ## Not yet verified (honest status)
 - `next build` and Prisma-backed integration tests were **not run** in the authoring sandbox (Prisma engine download blocked). CI (`.github/workflows/ci.yml`) runs lint + unit tests; add a Postgres service for integration tests in Phase 9.
 - Unit tests use an in-memory fake DB that mimics the Prisma calls used. It proves logic and rollback behaviour, not Postgres isolation. The recurring claim relies on `updateMany` being atomic under READ COMMITTED, which is standard Postgres behaviour but should be exercised against a real database.
