@@ -5,7 +5,7 @@ import { db } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth/require-user";
 import { serializeDecimals } from "@/lib/serialize";
 import { NotFoundError, toSafeError } from "@/lib/errors";
-import { idSchema, idListSchema } from "@/lib/validation/finance";
+import { idSchema, parseIdList } from "@/lib/validation/finance";
 import { deleteTransactionsForUser } from "@/services/transactions/ledger";
 
 export async function getAccountWithTransactions(accountId) {
@@ -29,7 +29,7 @@ export async function getAccountWithTransactions(accountId) {
 export async function bulkDeleteTransactions(transactionIds) {
   try {
     const { user } = await requireUser();
-    const ids = idListSchema.parse(transactionIds);
+    const ids = parseIdList(transactionIds);
 
     // Ownership filter, Decimal-safe balance reversal and delete all happen in one DB transaction.
     await deleteTransactionsForUser(db, user.id, ids);

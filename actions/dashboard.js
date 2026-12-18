@@ -45,7 +45,7 @@ export async function createAccount(data) {
     revalidatePath("/dashboard");
     return { success: true, data: serializeDecimals(account) };
   } catch (error) {
-    throw toSafeError(error, "createAccount");
+    return { success: false, error: toSafeError(error, "createAccount").message };
   }
 }
 

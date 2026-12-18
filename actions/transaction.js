@@ -32,7 +32,7 @@ export async function createTransaction(data) {
     revalidatePath(`/account/${transaction.accountId}`);
     return { success: true, data: serializeDecimals(transaction) };
   } catch (error) {
-    throw toSafeError(error, "createTransaction");
+    return { success: false, error: toSafeError(error, "createTransaction").message };
   }
 }
 
@@ -61,7 +61,7 @@ export async function updateTransaction(id, data) {
     revalidatePath(`/account/${transaction.accountId}`);
     return { success: true, data: serializeDecimals(transaction) };
   } catch (error) {
-    throw toSafeError(error, "updateTransaction");
+    return { success: false, error: toSafeError(error, "updateTransaction").message };
   }
 }
 

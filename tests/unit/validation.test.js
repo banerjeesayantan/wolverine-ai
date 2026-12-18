@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { transactionInputSchema, accountInputSchema, buildTransactionWhere, idListSchema } from "@/lib/validation/finance";
+import { transactionInputSchema, accountInputSchema, buildTransactionWhere, idListSchema, parseIdList } from "@/lib/validation/finance";
 
 const base = { type: "EXPENSE", amount: "10.50", date: "2026-12-01", accountId: "a1", category: "food" };
 
@@ -47,3 +47,15 @@ describe("user scoping (regression: caller-supplied userId override)", () => {
     expect(() => idListSchema.parse(Array.from({ length: 501 }, (_, i) => `id${i}`))).toThrow();
   });
 });
+
+describe("parseIdList (bounded before zod)", () => {
+  it("accepts a normal list", () => expect(parseIdList(["a", "b"])).toEqual(["a", "b"]));
+  it("rejects non-arrays, empty and oversized lists without touching the schema", () => {
+    expect(() => parseIdList("a")).toThrow(/list of ids/);
+    expect(() => parseIdList(null)).toThrow();
+    expect(() => parseIdList([])).toThrow(/between 1 and 500/);
+    expect(() => parseIdList(new Array(100000).fill("x"))).toThrow(/between 1 and 500/);
+  });
+  it("still validates each id", () => expect(() => parseIdList(["ok", ""])).toThrow());
+});
+
