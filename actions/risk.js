@@ -1,0 +1,55 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { db } from "@/lib/prisma";
+import { requireUser } from "@/lib/auth/require-user";
+import { toSafeError, NotFoundError } from "@/lib/errors";
+import { idSchema } from "@/lib/validation/finance";
+
+export async function listRiskAlerts() {
+  const { user } = await requireUser();
+  const rows = await db.riskAlert.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 50 });
+  return rows.map((a) => ({ ...a, createdAt: a.createdAt.toISOString(), resolvedAt: a.resolvedAt?.toISOString() ?? null }));
+}
+
+export async function setAlertStatus(alertId, status) {
+  try {
+    const { user } = await requireUser();
+    const next = z.enum(["ACKNOWLEDGED", "RESOLVED"]).parse(status);
+    const r = await db.riskAlert.updateMany({
+      where: { id: idSchema.parse(alertId), userId: user.id },
+      data: { status: next, resolvedAt: next === "RESOLVED" ? new Date() : null },
+    });
+    if (r.count !== 1) throw new NotFoundError("Alert not found");
+    revalidatePath("/risk");
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: toSafeError(error, "setAlertStatus").message };
+  }
+}
+
+export async function listAuditTrail(limit = 50) {
+  const { user } = await requireUser();
+  const take = Math.min(Math.max(Number.isInteger(limit) ? limit : 50, 1), 200);
+  const rows = await db.transactionAudit.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take });
+  return rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }));
+}
+
+export async function getIntegrationHealth() {
+  await requireUser();
+  const has = (k) => Boolean(process.env[k]);
+  const lastJob = await db.agentExecution.count({ where: { status: "FAILED", startedAt: { gt: new Date(Date.now() - 7 * 24 * 3600 * 1000) } } }).catch(() => null);
+  // Reports only whether configuration is present. Secrets and their values never leave the server.
+  return {
+    services: [
+      { name: "PostgreSQL (Prisma)", ok: has("DATABASE_URL"), detail: "DATABASE_URL" },
+      { name: "Clerk authentication", ok: has("CLERK_SECRET_KEY") && has("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"), detail: "CLERK_SECRET_KEY, publishable key" },
+      { name: "Google Gemini", ok: has("GEMINI_API_KEY"), detail: `GEMINI_API_KEY (model: ${process.env.GEMINI_MODEL || "gemini-2.5-flash"})` },
+      { name: "Resend email", ok: has("RESEND_API_KEY"), detail: "RESEND_API_KEY" },
+      { name: "Arcjet protection", ok: has("ARCJET_KEY"), detail: "ARCJET_KEY" },
+      { name: "Inngest workflows", ok: has("INNGEST_SIGNING_KEY") || process.env.NODE_ENV !== "production", detail: "INNGEST_SIGNING_KEY (required in production)" },
+    ],
+    failedAgentRunsLast7Days: lastJob,
+  };
+}

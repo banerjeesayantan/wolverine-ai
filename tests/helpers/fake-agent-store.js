@@ -11,8 +11,8 @@ export function createFakeAgentStore() {
     },
     async updateExecution(execId, patch) { Object.assign(executions.get(execId), patch, patch.steps ? { steps: [...patch.steps] } : {}); },
     async appendStep(execId, step) { executions.get(execId).steps.push(step); },
-    async findPendingApproval(userId, executionId, action, payloadKey) {
-      return clone([...approvals.values()].find((a) => a.userId === userId && a.executionId === executionId && a.action === action && a.payloadKey === payloadKey && a.status === "PENDING"));
+    async findPendingApproval(userId, action, payloadKey, now) {
+      return clone([...approvals.values()].find((a) => a.userId === userId && a.action === action && a.payloadKey === payloadKey && a.status === "PENDING" && new Date(a.expiresAt) > now));
     },
     async createApproval(a) { const row = { id: `ap${id++}`, status: "PENDING", ...a }; approvals.set(row.id, row); return clone(row); },
     async getApproval(userId, approvalId) { const a = approvals.get(approvalId); return a && a.userId === userId ? clone(a) : null; },

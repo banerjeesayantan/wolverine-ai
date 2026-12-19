@@ -44,10 +44,13 @@ export function createRuntime({ store, repo, tools, agents, email = null, model 
       const parsed = tool.inputSchema.parse(rawToolInput); // unknown keys (e.g. userId) are stripped
       if (tool.consequential) {
         const key = stable(parsed);
-        let approval = await store.findPendingApproval(userId, execution.id, name, key);
-        if (!approval) {
-          approval = await store.createApproval({ userId, executionId: execution.id, action: name, payload: parsed, payloadKey: key, expiresAt: new Date(now().getTime() + approvalTtlMs) });
+        // One open request per (user, action, payload): scheduled runs must not pile up duplicate approvals.
+        const existing = await store.findPendingApproval(userId, name, key, now());
+        if (existing) {
+          steps.push({ tool: name, status: "approval_already_pending", approvalId: existing.id, at: now().toISOString() });
+          return { status: "pending_approval", approvalId: existing.id, reused: true };
         }
+        const approval = await store.createApproval({ userId, executionId: execution.id, action: name, payload: parsed, payloadKey: key, expiresAt: new Date(now().getTime() + approvalTtlMs) });
         pendingApprovals += 1;
         steps.push({ tool: name, status: "awaiting_approval", approvalId: approval.id, at: now().toISOString() });
         return { status: "pending_approval", approvalId: approval.id };

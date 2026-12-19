@@ -26,8 +26,8 @@ export function createPrismaStore(db) {
         await tx.agentExecution.update({ where: { id }, data: { steps: [...(e?.steps ?? []), step] } });
       }),
 
-    async findPendingApproval(userId, executionId, action, payloadKey) {
-      const rows = await db.agentApproval.findMany({ where: { userId, executionId, action, status: "PENDING" } });
+    async findPendingApproval(userId, action, payloadKey, now) {
+      const rows = await db.agentApproval.findMany({ where: { userId, action, status: "PENDING", expiresAt: { gt: now } } });
       return rows.find((r) => stable(r.payload) === payloadKey) ?? null;
     },
 

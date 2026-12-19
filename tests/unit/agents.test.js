@@ -88,12 +88,22 @@ describe("budget monitor (detect -> investigate -> analyse -> recommend -> appro
     await expect(runtime.decideApproval("alice", [...store._approvals.keys()][0], "APPROVE")).rejects.toThrow(/expired/);
     expect(repo.updateBudget).not.toHaveBeenCalled();
   });
-  it("re-running does not duplicate alerts or approvals (idempotent)", async () => {
+  it("re-running (e.g. the daily schedule) does not duplicate alerts or open approvals", async () => {
     const { runtime, store, alerts } = setup({ txs: overBudget });
-    await runtime.runAgent("alice", "budget_monitor", {});
-    await runtime.runAgent("alice", "budget_monitor", {});
+    const first = await runtime.runAgent("alice", "budget_monitor", {});
+    const second = await runtime.runAgent("alice", "budget_monitor", {});
     expect(alerts.size).toBe(1);
-    expect(store._approvals.size).toBe(2); // one per execution, each tied to its own run
+    expect(store._approvals.size).toBe(1);
+    expect(first.status).toBe("AWAITING_APPROVAL");
+    expect(second.status).toBe("SUCCEEDED"); // nothing new for the user to decide
+    expect(store._executions.get(second.executionId).steps.some((s) => s.status === "approval_already_pending")).toBe(true);
+  });
+  it("a new approval is created once the previous one is decided or expired", async () => {
+    const { runtime, store } = setup({ txs: overBudget });
+    await runtime.runAgent("alice", "budget_monitor", {});
+    await runtime.decideApproval("alice", [...store._approvals.keys()][0], "REJECT");
+    await runtime.runAgent("alice", "budget_monitor", {});
+    expect(store._approvals.size).toBe(2);
   });
   it("user data isolation: another user's transactions are never visible", async () => {
     const { runtime, repo } = setup({ txs: overBudget });
