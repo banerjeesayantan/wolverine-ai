@@ -15,28 +15,23 @@ const isProtectedRoute = createRouteMatcher([
   "/settings(.*)",
 ]);
 
-// Create Arcjet middleware
-const aj = arcjet({
-  key: process.env.ARCJET_KEY,
-  // characteristics: ["userId"], // Track based on Clerk userId
-  rules: [
-    // Shield protection for content and security
-    shield({
-      mode: "LIVE",
-    }),
-    detectBot({
-      mode: "LIVE", // will block requests. Use "DRY_RUN" to log only
-      allow: [
-        "CATEGORY:SEARCH_ENGINE", // Google, Bing, etc
-        "GO_HTTP", // For Inngest
-        "CATEGORY:MONITOR", // uptime and health checks
-        // See the full list at https://arcjet.com/bot-list
-      ],
-    }),
-  ],
-});
+const clerkConfigured = Boolean(
+  process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY
+);
 
-// Create base Clerk middleware
+const aj = process.env.ARCJET_KEY
+  ? arcjet({
+      key: process.env.ARCJET_KEY,
+      rules: [
+        shield({ mode: "LIVE" }),
+        detectBot({
+          mode: "LIVE",
+          allow: ["CATEGORY:SEARCH_ENGINE", "GO_HTTP", "CATEGORY:MONITOR"],
+        }),
+      ],
+    })
+  : null;
+
 const clerk = clerkMiddleware(async (auth, req) => {
   const { userId } = await auth();
 
@@ -48,14 +43,25 @@ const clerk = clerkMiddleware(async (auth, req) => {
   return NextResponse.next();
 });
 
-// Chain middlewares - ArcJet runs first, then Clerk
-export default createMiddleware(aj, clerk);
+const noClerkFallback = async (req) => {
+  if (isProtectedRoute(req)) {
+    return new NextResponse("Authentication is not configured for this environment.", {
+      status: 503,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
+  }
+
+  return NextResponse.next();
+};
+
+const authMiddleware = clerkConfigured ? clerk : noClerkFallback;
+const middleware = aj ? createMiddleware(aj, authMiddleware) : authMiddleware;
+
+export default middleware;
 
 export const config = {
   matcher: [
-    // Skip Next.js internals and all static files, unless found in search params
     "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
-    // Always run for API routes
     "/(api|trpc)(.*)",
   ],
 };
