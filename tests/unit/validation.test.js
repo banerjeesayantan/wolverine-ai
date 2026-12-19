@@ -32,6 +32,9 @@ describe("account validation", () => {
     expect(accountInputSchema.parse({ name: "Card", type: "CURRENT", balance: "-250.00" }).balance.toString()).toBe("-250");
     expect(() => accountInputSchema.parse({ name: "", type: "CURRENT", balance: "1" })).toThrow();
     expect(() => accountInputSchema.parse({ name: "x", type: "BROKERAGE", balance: "1" })).toThrow();
+    expect(accountInputSchema.parse({ name: "x", type: "CURRENT", balance: "1" }).currency).toBe("USD");
+    expect(accountInputSchema.parse({ name: "x", type: "CURRENT", balance: "1", currency: "EUR" }).currency).toBe("EUR");
+    expect(() => accountInputSchema.parse({ name: "x", type: "CURRENT", balance: "1", currency: "XYZ" })).toThrow();
   });
 });
 

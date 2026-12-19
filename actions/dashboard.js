@@ -36,6 +36,7 @@ export async function createAccount(data) {
           name: input.name,
           type: input.type,
           balance: input.balance.toFixed(2),
+          currency: input.currency,
           userId: user.id,
           isDefault: shouldBeDefault,
         },
