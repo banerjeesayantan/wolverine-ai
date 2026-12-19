@@ -12,8 +12,15 @@ const useFetch = (cb) => {
 
     try {
       const response = await cb(...args);
-      setData(response);
-      setError(null);
+      if (response && response.success === false) {
+        // Server actions return failures as values: Next.js hides the message of thrown errors in production.
+        const failure = new Error(response.error || "Something went wrong");
+        setError(failure);
+        toast.error(failure.message);
+      } else {
+        setData(response);
+        setError(null);
+      }
     } catch (error) {
       setError(error);
       toast.error(error.message);

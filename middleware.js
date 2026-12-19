@@ -6,6 +6,13 @@ const isProtectedRoute = createRouteMatcher([
   "/dashboard(.*)",
   "/account(.*)",
   "/transaction(.*)",
+  "/command-center(.*)",
+  "/intelligence(.*)",
+  "/agents(.*)",
+  "/risk(.*)",
+  "/fx(.*)",
+  "/integrations(.*)",
+  "/settings(.*)",
 ]);
 
 // Create Arcjet middleware
@@ -22,6 +29,7 @@ const aj = arcjet({
       allow: [
         "CATEGORY:SEARCH_ENGINE", // Google, Bing, etc
         "GO_HTTP", // For Inngest
+        "CATEGORY:MONITOR", // uptime and health checks
         // See the full list at https://arcjet.com/bot-list
       ],
     }),

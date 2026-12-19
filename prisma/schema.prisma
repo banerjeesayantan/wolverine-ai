@@ -17,6 +17,12 @@ model User {
   transactions  Transaction[]
   accounts      Account[]
   budgets       Budget[]
+  baseCurrency  String        @default("USD") // reporting currency for portfolio valuation
+  audits        TransactionAudit[]
+  insights      FinancialInsight[]
+  riskAlerts    RiskAlert[]
+  agentRuns     AgentExecution[]
+  approvals     AgentApproval[]
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -29,6 +35,7 @@ model Account {
   type         AccountType
   balance      Decimal       @default(0) // will ask inital balance while creating an account
   isDefault    Boolean       @default(false)
+  currency     String        @default("USD") // ISO 4217 code; `balance` and transaction `amount` are in this currency
   userId       String
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   transactions Transaction[]
@@ -52,6 +59,12 @@ model Transaction {
   nextRecurringDate DateTime?         // Next date for recurring transaction
   lastProcessed    DateTime?         // Last time this recurring transaction was processed
   status           TransactionStatus  @default(COMPLETED)
+  // Cross-border record: set only when the transaction was made in a currency other than the account's.
+  // `amount` stays in the account currency so balance math is unchanged.
+  originalCurrency String?
+  originalAmount   Decimal?
+  fxRate           Decimal?          // originalCurrency -> account currency, as applied
+  fxRateAt         DateTime?         // timestamp of the rate used
   userId           String
   user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   accountId        String
@@ -61,6 +74,7 @@ model Transaction {
 
   @@index([userId])
   @@index([accountId])
+  @@index([userId, date])
   @@map("transactions")
 }
 
@@ -99,4 +113,144 @@ enum RecurringInterval {
   WEEKLY
   MONTHLY
   YEARLY
+}
+
+// ---------------------------------------------------------------------------
+// Wolverine AI additions (all additive; existing tables only gained nullable/defaulted columns)
+// ---------------------------------------------------------------------------
+
+model ExchangeRate {
+  id        String   @id @default(uuid())
+  base      String   // ISO 4217
+  quote     String   // ISO 4217
+  rate      Decimal  // 1 base = rate quote
+  asOf      DateTime // timestamp the provider published the rate
+  source    String   // provider name
+  createdAt DateTime @default(now())
+
+  @@unique([base, quote, asOf])
+  @@index([base, quote, asOf])
+  @@map("exchange_rates")
+}
+
+// Append-only history of financial changes. Deliberately NOT a foreign key to Transaction
+// so the trail survives deletion of the transaction itself.
+model TransactionAudit {
+  id            String   @id @default(uuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactionId String
+  action        AuditAction
+  before        Json?
+  after         Json?
+  actor         String   @default("user") // "user" | "system" | "agent:<name>"
+  createdAt     DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([transactionId])
+  @@map("transaction_audits")
+}
+
+model FinancialInsight {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind       String   // "briefing" | "monthly_report" | "anomaly_summary" ...
+  period     String   // e.g. "2026-12"
+  evidence   Json     // the deterministic numbers the narrative is grounded in
+  narrative  Json     // schema-validated AI output
+  model      String?
+  createdAt  DateTime @default(now())
+
+  @@index([userId, kind, period])
+  @@map("financial_insights")
+}
+
+model RiskAlert {
+  id        String      @id @default(uuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String      // "BUDGET_OVERRUN" | "ANOMALY" | "LOW_BALANCE" ...
+  severity  AlertSeverity
+  title     String
+  detail    String
+  evidence  Json
+  status    AlertStatus @default(OPEN)
+  dedupeKey String      // makes alert creation idempotent per user
+  createdAt DateTime    @default(now())
+  resolvedAt DateTime?
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, status])
+  @@map("risk_alerts")
+}
+
+model AgentExecution {
+  id         String         @id @default(uuid())
+  userId     String
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agent      String         // "financial_analyst" | "budget_monitor" | "financial_reporter"
+  status     AgentRunStatus @default(RUNNING)
+  input      Json
+  output     Json?
+  error      String?
+  attempts   Int            @default(1)
+  steps      Json?          // ordered tool calls: name, input summary, outcome
+  tokensIn   Int?
+  tokensOut  Int?
+  startedAt  DateTime       @default(now())
+  finishedAt DateTime?
+  approvals  AgentApproval[]
+
+  @@index([userId, startedAt])
+  @@map("agent_executions")
+}
+
+model AgentApproval {
+  id          String         @id @default(uuid())
+  userId      String
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  executionId String
+  execution   AgentExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  action      String         // consequential tool the agent wants to run
+  payload     Json
+  status      ApprovalStatus @default(PENDING)
+  decidedAt   DateTime?
+  expiresAt   DateTime
+  createdAt   DateTime       @default(now())
+
+  @@index([userId, status])
+  @@map("agent_approvals")
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+enum AlertSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum AlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum AgentRunStatus {
+  RUNNING
+  AWAITING_APPROVAL
+  SUCCEEDED
+  FAILED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
 }
