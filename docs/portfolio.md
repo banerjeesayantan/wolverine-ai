@@ -7,7 +7,7 @@
 - Built a deterministic analytics engine (cash flow, median/MAD anomaly detection, explainable forecasts) and a grounded AI layer that validates Gemini output against a schema and rejects any figure not present in the verified data.
 - Implemented three tool-using agents with per-agent tool allow-lists, schema-validated inputs, user-scoped expiring approvals for consequential actions, retries, step logs and token tracking.
 - Added multi-currency accounts, stored exchange-rate history with as-of lookups, portfolio valuation and exposure analysis.
-- 160+ automated tests, a CI pipeline, and static guard tests that fail when a server action lacks authentication.
+- 160+ unit tests plus integration tests that verify concurrency guarantees (exactly-once recurring posting and approvals, atomic balances) against real PostgreSQL, a CI pipeline, and static guard tests that fail when a server action lacks authentication.
 
 Replace the test count with the number `npm test` reports for you, and drop any bullet you have not run end to end.
 

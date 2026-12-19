@@ -3,6 +3,8 @@
 Automated results (run in CI and locally with `npm test`, `npm run lint`):
 unit tests for money, validation, ledger + audit, recurring jobs, analytics, FX, FX provider parsing, AI grounding, agents, and a static authorization guard.
 
+Database-level behaviour (compare-and-set claim, atomic NUMERIC increments, rollback, one-time approval) was executed against PostgreSQL 16 by the author (`tests/integration/postgres-semantics.test.js`, 7 tests). The Prisma-level integration tests (`prisma-services.test.js`, 7 tests) were **not** executed by the author; check that the CI `integration` job is green.
+
 The items below need a live environment (database, Clerk, Gemini, Resend, Inngest) and have **not** been executed by the author. Tick them off after `prisma migrate dev` and `npm run dev`.
 
 ## Ledger and isolation

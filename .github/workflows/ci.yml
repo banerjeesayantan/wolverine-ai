@@ -29,3 +29,30 @@ jobs:
       - run: npm run build
       - name: Dependency audit (production, report only)
         run: npm audit --omit=dev || true
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: wolv
+          POSTGRES_PASSWORD: wolv
+          POSTGRES_DB: wolv_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U wolv -d wolv_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://wolv:wolv@localhost:5432/wolv_test
+      DIRECT_URL: postgresql://wolv:wolv@localhost:5432/wolv_test
+      PRISMA_INTEGRATION: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci --legacy-peer-deps
+      - run: npx prisma generate
+      # Throwaway CI database only: builds the schema directly from schema.prisma.
+      - run: npx prisma db push --skip-generate --accept-data-loss
+      - run: npm run test:integration

@@ -51,7 +51,12 @@ Scripts: `npm run dev`, `npm run build`, `npm run lint`, `npm test`.
 
 ## Tests
 
-`npm test` runs the unit suite (money, validation, ledger, audit, recurring jobs, analytics, FX, AI grounding, agents, authorization guard). `npm run lint` covers all source folders. CI (`.github/workflows/ci.yml`) runs lint, tests and `next build`.
+- `npm test`: unit suite, no database needed (money, validation, ledger, audit, recurring jobs, analytics, FX, AI grounding, agents, authorization guard).
+- `npm run test:integration`: needs `DATABASE_URL` pointing at a **throwaway** PostgreSQL database.
+  - `postgres-semantics.test.js` checks the SQL behaviour the services depend on (compare-and-set claims, atomic increments, rollback, one-time approvals) directly against Postgres.
+  - `prisma-services.test.js` runs the real services through Prisma; it runs only when `PRISMA_INTEGRATION=1` (set in CI after `prisma generate` and `prisma db push`).
+- `npm run lint` covers all source folders.
+- CI (`.github/workflows/ci.yml`) runs lint, unit tests and `next build`, plus a second job with a Postgres 16 service that runs the integration tests.
 
 ## Deployment
 
@@ -59,7 +64,7 @@ See [docs/setup-and-deployment.md](docs/setup-and-deployment.md) (Vercel, Innges
 
 ## Known limitations
 
-- Unit tests use an in-memory stand-in for Prisma; they do not exercise Postgres locking. The recurring-job claim relies on an atomic `updateMany`; verify against a real database.
+- Unit tests use an in-memory stand-in for Prisma. The database behaviours they assume are separately verified against real PostgreSQL 16 by `postgres-semantics.test.js`; the Prisma-level integration tests are first exercised by the CI integration job.
 - The Financial Operations screens (dashboard, account, transaction form) keep their original light styling.
 - Charts on the original dashboard still do display arithmetic in JavaScript numbers; the new Command Center uses exact server-side values.
 - The FX rate provider response format and the default Gemini model name were not verified against the live services; both are isolated behind one small module each.
