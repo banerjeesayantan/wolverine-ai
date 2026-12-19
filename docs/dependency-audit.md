@@ -26,3 +26,11 @@ All 84 tests and lint pass after the change. `next build` compiles and type-chec
 1. Approve `next` → latest 15.x (+ stable React): clears the only production critical.
 2. Approve `vitest` major bump (dev-only).
 3. Defer `zod` 4 and `@react-email/components` 1.x to a dedicated dependency PR.
+
+## Update after the approved upgrades (`next` 15.5.31, `vitest` 5)
+
+| Stage | Total | Critical | High | Moderate | Low | Production-only |
+|---|---|---|---|---|---|---|
+| After `next` + `vitest` upgrades | 17 | 1 | 6 | 9 | 1 | 7 (critical: 0, high: 3, moderate: 4) |
+
+Remaining production findings: @react-email/code-block, @react-email/components, inngest, next, postcss, prismjs, zod. The `zod` finding is mitigated in code by `parseIdList` (list size is bounded before validation); upgrading to zod 4 is a separate, breaking change. `@react-email/*` and `prismjs` are used only to render email templates on the server. Review each with `npm audit --omit=dev` before release.
