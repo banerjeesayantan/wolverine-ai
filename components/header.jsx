@@ -6,6 +6,19 @@ import { Logo } from "@/components/wolverine/logo";
 import WolverineNav from "@/components/wolverine/nav";
 
 const Header = async () => {
+  if (!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) {
+    return (
+      <header className="fixed top-0 z-50 w-full border-b border-ink-600 bg-ink-900/95 backdrop-blur">
+        <div className="container mx-auto flex h-14 items-center justify-between px-4">
+          <Link href="/" aria-label="Wolverine AI home">
+            <Logo />
+          </Link>
+          <span className="text-xs text-[#8A96A8]">Authentication not configured</span>
+        </div>
+      </header>
+    );
+  }
+
   await checkUser();
 
   return (
