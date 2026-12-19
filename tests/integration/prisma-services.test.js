@@ -109,7 +109,7 @@ run("recurring transactions on a real database", () => {
 });
 
 run("agents on a real database", () => {
-  it("budget monitor proposes, approval executes once under concurrency, alert is not duplicated", async () => {
+  it("budget monitor proposes once and deduplicates alerts per month and status", async () => {
     const u = await mkUser("agent");
     const a = await mkAccount(u.id);
     await db.budget.create({ data: { userId: u.id, amount: "100.00" } });
@@ -128,7 +128,22 @@ run("agents on a real database", () => {
 
     const again = await runtime.runAgent(u.id, "budget_monitor", {});
     expect(again.status).not.toBe("FAILED");
-    expect(await db.riskAlert.count({ where: { userId: u.id } })).toBe(1);
+
+    // Approval raised the budget, so the same spending now creates a WARNING
+    // instead of another OVERRUN. A later run in that same state must deduplicate.
+    const alerts = await db.riskAlert.findMany({
+      where: { userId: u.id },
+      orderBy: { createdAt: "asc" },
+      select: { type: true, dedupeKey: true },
+    });
+    expect(alerts).toHaveLength(2);
+    expect(alerts.map((alert) => alert.type)).toEqual(["BUDGET_OVERRUN", "BUDGET_WARNING"]);
+    expect(new Set(alerts.map((alert) => alert.dedupeKey)).size).toBe(2);
+
+    const repeatedWarning = await runtime.runAgent(u.id, "budget_monitor", {});
+    expect(repeatedWarning.status).not.toBe("FAILED");
+    expect(await db.riskAlert.count({ where: { userId: u.id } })).toBe(2);
+
     const exec = await db.agentExecution.findUnique({ where: { id: r.executionId } });
     expect(exec.status).toBe("SUCCEEDED");
     expect(exec.steps.map((s) => s.tool)).toContain("create_risk_alert");
