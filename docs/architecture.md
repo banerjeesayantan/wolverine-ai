@@ -1,0 +1,47 @@
+# Architecture
+
+```mermaid
+flowchart LR
+  UI[Next.js pages and client components] --> ACT[Server actions<br/>requireUser + rate limit + zod]
+  ACT --> SVC[Services]
+  subgraph SVC[Domain services - pure and injectable]
+    LED[transactions/ledger<br/>atomic writes + audit]
+    REC[transactions/recurring<br/>compare-and-set]
+    ANA[analytics/engine<br/>Decimal maths]
+    FX[fx/convert + provider]
+    AI[ai/insights<br/>grounding checks]
+    AG[agents/runtime + tools + agents]
+  end
+  SVC --> DB[(PostgreSQL via Prisma)]
+  AI --> GEM[Gemini]
+  AG --> GEM
+  AG --> MAIL[Resend]
+  FX --> ECB[Frankfurter / ECB rates]
+  JOBS[Inngest cron jobs] --> REC
+  JOBS --> AG
+  JOBS --> FX
+```
+
+## Layers and where they live
+
+| Layer | Location | Notes |
+|---|---|---|
+| Presentation | `app/`, `components/` | Server components fetch via actions; small client components for buttons. |
+| Application | `actions/` | Authenticate, rate limit, validate, call a service, return `{success, ...}`. |
+| Domain | `services/` | Takes its database as a parameter, so it is unit-tested with in-memory fakes. |
+| Infrastructure | `lib/`, `services/agents/prisma-*.js` | Prisma, Clerk, Arcjet, Resend, Gemini adapters. |
+| Jobs | `lib/inngest/` | Recurring transactions, reports, budget alerts, FX refresh, budget-monitor agent. |
+
+## Key flows
+
+**Create / edit / delete a transaction** (`services/transactions/ledger.js`): one DB transaction verifies account ownership, writes the ledger row, applies an atomic balance increment, and writes the audit record. Any failure rolls all of it back.
+
+**Recurring posting** (`services/transactions/recurring.js`): claims the schedule with `updateMany` keyed on the `nextRecurringDate` that was read. Of two concurrent runs only one claim succeeds; claim, posting, balance and audit commit together.
+
+**AI briefing** (`services/ai/insights.js`): engine output becomes an evidence object; Gemini returns JSON; the response is schema-checked, every `evidenceKey` must exist, and every number in the text must appear in the evidence. Failure falls back to a template built only from evidence.
+
+**Agent run with approval** (`services/agents/runtime.js`): the agent calls tools by name; a tool outside its allow-list is denied and recorded; consequential tools create one open approval per (user, action, payload); `decideApproval` is user-scoped, checks expiry, claims the approval with compare-and-set, re-validates the stored payload, then executes.
+
+## Data model additions (additive only)
+
+`Account.currency`, `User.baseCurrency`, FX record fields on `Transaction`, and new tables `ExchangeRate`, `TransactionAudit`, `FinancialInsight`, `RiskAlert`, `AgentExecution`, `AgentApproval`. Audit rows intentionally have no foreign key to `Transaction`, so history survives deletion.
