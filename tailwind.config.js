@@ -9,6 +9,10 @@ module.exports = {
   theme: {
   	extend: {
   		colors: {
+  			ink: { 950: '#0B0F14', 900: '#0E1218', 800: '#141A22', 700: '#1B2330', 600: '#263041', 500: '#3A475C' },
+  			gold: { DEFAULT: '#D9A441', soft: '#E8C27A', deep: '#9A6F1E' },
+  			gain: '#3FB68B',
+  			loss: '#E5736A',
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',
   			card: {

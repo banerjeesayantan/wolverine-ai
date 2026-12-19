@@ -1,14 +1,14 @@
-import { Inter } from "next/font/google";
+import { IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
 import Header from "@/components/header";
 import { ClerkProvider } from "@clerk/nextjs";
 import { Toaster } from "sonner";
 
-const inter = Inter({ subsets: ["latin"] });
+const plex = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600"] });
 
 export const metadata = {
-  title: "Welth",
-  description: "One stop Finance Platform",
+  title: "Wolverine AI",
+  description: "Financial intelligence and controlled agent operations",
 };
 
 export default function RootLayout({ children }) {
@@ -16,16 +16,23 @@ export default function RootLayout({ children }) {
     <ClerkProvider>
       <html lang="en">
         <head>
-          <link rel="icon" href="/logo-sm.png" sizes="any" />
+          <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
         </head>
-        <body className={`${inter.className}`}>
+        <body className={`${plex.className}`}>
           <Header />
           <main className="min-h-screen">{children}</main>
           <Toaster richColors />
 
-          <footer className="bg-blue-50 py-12">
-            <div className="container mx-auto px-4 text-center text-gray-600">
-              <p>Made with 💗 by RoadsideCoder</p>
+          <footer className="border-t border-ink-600 bg-ink-900 py-8">
+            <div className="container mx-auto px-4 text-center text-sm text-[#8A96A8]">
+              <p>Wolverine AI. Reference rates and AI explanations are informational, not financial advice.</p>
+              <p className="mt-1">
+                Started from the open-source{" "}
+                <a className="text-gold hover:underline" href="https://github.com/piyush-eon/ai-finance-platform">
+                  AI Finance Platform
+                </a>{" "}
+                by piyush-eon.
+              </p>
             </div>
           </footer>
         </body>
