@@ -42,3 +42,10 @@ export async function getCommandCenterData() {
     recent: recent.map((t) => ({ id: t.id, type: t.type, amount: t.amount.toString(), category: t.category, description: t.description, date: t.date.toISOString(), account: t.account.name, currency: t.account.currency })),
   };
 }
+
+export async function listInsights(limit = 10) {
+  const { user } = await requireUser();
+  const take = Math.min(Math.max(Number.isInteger(limit) ? limit : 10, 1), 50);
+  const rows = await db.financialInsight.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take });
+  return rows.map((r) => ({ id: r.id, kind: r.kind, period: r.period, narrative: r.narrative, model: r.model, createdAt: r.createdAt.toISOString() }));
+}
