@@ -6,7 +6,7 @@
     "dev": "next dev --turbopack",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint --dir app --dir components --dir lib --dir actions --dir services --dir hooks --dir data --dir emails --dir tests",
+    "lint": "eslint app components lib actions services hooks data emails tests",
     "email": "email dev",
     "postinstall": "prisma generate",
     "test": "vitest run",
@@ -51,7 +51,7 @@
   },
   "devDependencies": {
     "eslint": "^10",
-    "eslint-config-next": "15.5.31",
+    "eslint-config-next": "16.4.5",
     "pg": "^8.23.1",
     "postcss": "^8",
     "prisma": "^6.0.1",
