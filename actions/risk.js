@@ -56,6 +56,7 @@ export async function getIntegrationHealth() {
       { name: "AI insights provider", ok: aiConfigured, detail: isAnthropic ? "ANTHROPIC_API_KEY" : isGemini ? "GEMINI_API_KEY" : "Unsupported AI_PROVIDER value" },
       { name: "Receipt scanning", ok: has("GEMINI_API_KEY"), detail: "GEMINI_API_KEY (Gemini receipt parser)" },
       { name: "Resend email", ok: has("RESEND_API_KEY") && (process.env.NODE_ENV !== "production" || has("EMAIL_FROM")), detail: "RESEND_API_KEY and verified EMAIL_FROM in production" },
+      { name: "Sentry error monitoring", ok: has("SENTRY_DSN") && has("NEXT_PUBLIC_SENTRY_DSN"), detail: "SENTRY_DSN (server) and NEXT_PUBLIC_SENTRY_DSN (browser)" },
       { name: "Arcjet protection", ok: has("ARCJET_KEY"), detail: "ARCJET_KEY" },
       { name: "Inngest workflows", ok: process.env.NODE_ENV !== "production" || (has("INNGEST_SIGNING_KEY") && has("INNGEST_EVENT_KEY")), detail: "INNGEST_SIGNING_KEY and INNGEST_EVENT_KEY in production" },
     ],
