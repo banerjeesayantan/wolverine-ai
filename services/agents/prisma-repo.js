@@ -33,7 +33,7 @@ export function createPrismaRepo(db) {
 
     async getBudget(userId) {
       const b = await db.budget.findFirst({ where: { userId } });
-      return b ? { amount: b.amount.toString() } : null;
+      return b ? { amount: b.amount.toString(), currency: b.currency } : null;
     },
 
     async getAccounts(userId) {
@@ -66,8 +66,15 @@ export function createPrismaRepo(db) {
     saveInsight: (userId, { kind, period, evidence, narrative, model }) =>
       db.financialInsight.create({ data: { userId, kind, period, evidence, narrative, model }, select: { id: true } }),
 
-    updateBudget: (userId, amount) =>
-      db.budget.upsert({ where: { userId }, update: { amount }, create: { userId, amount } }),
+    async updateBudget(userId, amount) {
+      const user = await db.user.findUnique({ where: { id: userId }, select: { baseCurrency: true } });
+      if (!user) throw new Error("User not found");
+      return db.budget.upsert({
+        where: { userId },
+        update: { amount, currency: user.baseCurrency },
+        create: { userId, amount, currency: user.baseCurrency },
+      });
+    },
 
     async getUserEmail(userId) {
       const u = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
