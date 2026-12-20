@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/nextjs";
+import { Show, SignInButton, UserButton } from "@clerk/nextjs";
 import { checkUser } from "@/lib/checkUser";
 import { Logo } from "@/components/wolverine/logo";
 import WolverineNav from "@/components/wolverine/nav";
@@ -32,14 +32,14 @@ const Header = async () => {
             <Logo />
           </Link>
 
-          <SignedIn>
+          <Show when="signed-in">
             <div className="hidden flex-1 md:block">
               <WolverineNav />
             </div>
-          </SignedIn>
+          </Show>
 
           <div className="flex items-center gap-3">
-            <SignedIn>
+            <Show when="signed-in">
               <Link
                 href="/transaction/create"
                 className="rounded bg-gold px-3 py-1.5 text-sm font-medium text-ink-950 hover:bg-gold-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
@@ -47,21 +47,21 @@ const Header = async () => {
                 Add transaction
               </Link>
               <UserButton appearance={{ elements: { avatarBox: "w-8 h-8" } }} />
-            </SignedIn>
-            <SignedOut>
+            </Show>
+            <Show when="signed-out">
               <SignInButton forceRedirectUrl="/command-center">
                 <button className="rounded border border-ink-500 px-3 py-1.5 text-sm text-[#EDEFF3] hover:border-gold hover:text-gold">
                   Log in
                 </button>
               </SignInButton>
-            </SignedOut>
+            </Show>
           </div>
         </div>
-        <SignedIn>
+        <Show when="signed-in">
           <div className="pb-2 md:hidden">
             <WolverineNav />
           </div>
-        </SignedIn>
+        </Show>
       </div>
     </header>
   );
