@@ -12,19 +12,19 @@ This is the source of truth for engineering completion. A feature is complete on
 - PR #7 merge commit: `c1261535f4c4656a4c6f53c1f979339acfca0160`.
 - CI run [#168](https://github.com/banerjeesayantan/wolverine-ai/actions/runs/50636514847) passed lint, unit tests, production build, strict production dependency audit, PostgreSQL 16 migration deployment and integration tests.
 - Main uses Next.js 16.4.5, ESLint 10 and the checked-in Prisma migration history.
+- PR #8 contains documentation-only release-readiness updates; its CI run #171 passed. It remains open.
 - No real credentials are stored in Git.
 
-## Connected service inventory (checked 20 December 2026)
+## Dedicated service resources (created 20 December 2026)
 
-The connected accounts do not yet contain Wolverine-specific resources:
+All resources below are in the user's existing personal/main provider accounts, with separate Wolverine AI project identities. AgentBridge and DeltaFlow resources were not reused or modified.
 
-- Clerk: connected workspace has other development applications; no Wolverine AI application.
-- Sentry: connected organization `agentbridge-qw` has an AgentBridge project; no Wolverine AI project.
-- Vercel: no Wolverine AI deployment project is present in the connected account.
-- Neon: connected projects include DeltaFlow and appforge; no Wolverine AI database.
-- Do not reuse AgentBridge or DeltaFlow credentials, databases, deployments or Sentry project settings for Wolverine AI.
-
-Dedicated resources and real credentials are still required before live integration verification.
+- Clerk: dedicated `Wolverine AI` development application created. Application ID: `app_3Nk2JcNTfjFThX2mdy5rr6coNiu`. The development publishable key is configured in Vercel Preview/Development. The Clerk secret key is not available through the connected account API and still needs to be added directly in Vercel; do not paste it into Git or chat.
+- Sentry: dedicated Next.js project `wolverine-ai` created in the existing `agentbridge-qw` organization; project ID `4512634412204032`. The repository `banerjeesayantan/wolverine-ai` is linked. Its DSN is stored as a sensitive Vercel environment variable for Preview/Development.
+- Neon: dedicated PostgreSQL 18 project `Wolverine AI` created in the existing personal Neon organization, region `aws-ap-southeast-1` (Singapore), project ID `cold-salad-69853996`. A separate `wolverine_ai` database and `wolverine_admin` role were provisioned. Database URLs are stored as sensitive Vercel environment variables for Preview/Development. No production or existing customer data was migrated.
+- Vercel: dedicated project `wolverine-ai` created in the personal team and linked to `banerjeesayantan/wolverine-ai`; project ID `prj_nUY8npDy7DXVNMwnj2TcU7vth4wy`, production branch `main`. Project creation was link-only; no deployment was triggered.
+- Vercel Preview/Development environment variables configured: `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `SENTRY_DSN`, Clerk sign-in/up URL settings, `AI_PROVIDER`, `GEMINI_MODEL`, and `EMAIL_FROM`. Sensitive values are stored encrypted by Vercel. Production variables have not been configured.
+- Still missing: Clerk secret key, Gemini API key, Resend API key and verified sender, Arcjet key, Inngest event/signing keys. No external-provider flow is marked verified until exercised end-to-end.
 
 ## Implemented and verified on main
 
@@ -50,9 +50,12 @@ Dedicated resources and real credentials are still required before live integrat
 - [x] Production email requires a configured sender; raw provider exceptions are not logged or returned.
 - [x] The inherited Welth landing page, fabricated usage claims and testimonials were removed.
 - [x] PR #7 merge commit passed CI run #168, including the strict production dependency audit and PostgreSQL integration tests.
+- [x] Dedicated Wolverine AI Clerk, Sentry, Neon and Vercel resources provisioned without reusing AgentBridge/DeltaFlow resources.
+- [x] Vercel Preview/Development configuration created for database, Clerk public key, Sentry DSN and non-secret app settings; no deployment triggered.
 
 ## Remaining financial correctness and security
 
+- [ ] Apply the checked-in migration history to the new disposable Wolverine AI Neon database and verify the resulting schema.
 - [ ] Verify upgrade from the previous production schema without deleting existing user data.
 - [ ] Verify all account, transaction, budget, receipt and insight operations enforce ownership, including two-user end-to-end tests.
 - [ ] Verify all balance mutations are atomic and Decimal-safe under concurrent updates.
@@ -72,13 +75,13 @@ Dedicated resources and real credentials are still required before live integrat
 - [ ] Add end-to-end smoke tests for primary financial and agent workflows.
 - [ ] Verify monthly reports and budget alerts use the same financial definitions as the dashboard.
 - [ ] Verify Inngest schedules, retries, idempotency and operational observability in a live environment.
-- [ ] Create and integrate a dedicated Wolverine AI Sentry project.
-- [ ] Create a dedicated Wolverine AI Clerk application and test sign-up, sign-in, sessions and protected routes.
-- [ ] Provision a dedicated PostgreSQL/Neon database and test a data-preserving upgrade from the previous schema.
-- [ ] Provision a dedicated Vercel project and configure only Wolverine-specific environment variables.
+- [ ] Add the dedicated Clerk secret key to Vercel Preview/Development and verify sign-up, sign-in, sessions and protected routes.
+- [ ] Apply migrations to the new Neon database and run staging smoke tests.
+- [ ] Verify Sentry captures a controlled test error and traces from the preview app.
 - [ ] Configure Gemini/Claude, Resend, Arcjet and Inngest using real credentials stored only in provider dashboards.
 - [ ] Run production migrations against a backed-up staging database; verify rollback and recovery procedures.
 - [ ] Complete browser/mobile QA and the production release checklist.
+- [ ] Configure production environment variables and deploy only after explicit release approval.
 
 ## Release rules
 
