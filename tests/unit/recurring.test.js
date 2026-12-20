@@ -6,7 +6,7 @@ import { isTransactionDue, calculateNextRecurringDate } from "@/services/transac
 const NOW = new Date("2026-12-18T00:00:00Z");
 const template = (o = {}) => txn({
   id: "R1", userId: "alice", accountId: "A1", type: "EXPENSE", amount: "9.99", description: "Netflix",
-  category: "entertainment", isRecurring: true, recurringInterval: "MONTHLY", nextRecurringDate: new Date("2026-12-17T00:00:00Z"), ...o,
+  category: "entertainment", date: new Date("2026-11-18T00:00:00Z"), isRecurring: true, recurringInterval: "MONTHLY", nextRecurringDate: new Date("2026-12-18T00:00:00Z"), ...o,
 });
 const mkdb = (t = template()) => createFakeDb({ accounts: [acct("A1", "alice", "100.00")], transactions: [t] });
 
