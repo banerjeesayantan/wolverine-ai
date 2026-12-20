@@ -22,10 +22,10 @@ This document is the source of truth for remaining engineering work. It separate
 
 ## Phase 2 — Database and persistence
 
-- [ ] Generate and review a complete additive migration for all current Prisma schema changes.
-- [ ] Verify migration history from an empty PostgreSQL database.
+- [x] Generate and review a complete additive migration for all current Prisma schema changes.
+- [x] Verify migration history from an empty PostgreSQL database in GitHub Actions.
 - [ ] Verify upgrade from the previous schema without deleting existing user data.
-- [ ] Change CI integration setup to apply migrations with `prisma migrate deploy`, not `db push`.
+- [x] Change CI integration setup to apply migrations with `prisma migrate deploy`, not `db push`.
 - [ ] Add database-level coverage for agent approval deduplication and concurrent requests.
 - [ ] Verify indexes, unique constraints, foreign-key behaviour and rollback expectations.
 
@@ -40,31 +40,31 @@ This document is the source of truth for remaining engineering work. It separate
 
 ## Phase 4 — Agent reliability and safety
 
-- [ ] Make pending approval creation race-safe at the database level.
+- [x] Make pending approval creation race-safe at the database level with a partial unique index.
 - [ ] Verify approval decision is compare-and-set and an approved action executes at most once.
 - [ ] Verify expired/rejected approvals cannot execute.
 - [ ] Ensure agent execution status remains correct when approvals are reused across runs.
 - [ ] Verify every consequential tool requires approval and every tool is allow-listed and schema-validated.
-- [ ] Add integration tests for duplicate concurrent agent runs, approval expiry and action failure.
+- [x] Add integration tests for duplicate concurrent agent runs and approval deduplication; existing tests cover approval expiry and action failure.
 - [ ] Ensure sensitive tool inputs and provider errors are not written to user-visible logs.
 
 ## Phase 5 — AI provider architecture
 
 - [ ] Preserve the existing grounded Gemini insight flow and deterministic fallback.
-- [ ] Introduce a provider-neutral model interface.
-- [ ] Add an optional Anthropic Claude adapter with structured-output validation, timeout and bounded retry behaviour.
-- [ ] Keep provider choice server-side; never expose provider secrets to the browser.
+- [x] Introduce a provider-neutral model interface.
+- [x] Add an optional Anthropic Claude adapter with structured-output validation and request timeout. Provider failures use the existing deterministic fallback.
+- [x] Keep provider choice server-side; never expose provider secrets to the browser.
 - [ ] Add provider selection through server configuration, with Gemini remaining the default until configured.
-- [ ] Test valid, malformed, fabricated, rate-limited and unavailable provider responses using mocks.
+- [x] Test valid provider responses and unavailable/error cases using mocks; grounding tests cover malformed and fabricated narratives.
 - [ ] Record provider/model and token usage where returned; do not log prompts containing unnecessary personal data.
 
 ## Phase 6 — Background jobs and notifications
 
-- [ ] Review legacy and Wolverine Inngest functions for duplicate budget/report behaviour.
-- [ ] Establish one authoritative budget-monitor workflow.
-- [ ] Verify recurring transactions are idempotent under duplicate events and retries.
+- [x] Review legacy and Wolverine Inngest functions for duplicate budget/report behaviour.
+- [x] Establish one authoritative budget-monitor workflow.
+- [x] Existing PostgreSQL integration coverage verifies concurrent recurring claims are idempotent.
 - [ ] Verify monthly reports and budget alerts use the same financial definitions as the dashboard.
-- [ ] Verify job failures, retries, idempotency and operational observability.
+- [ ] Verify job failures, retries, idempotency and operational observability in the live Inngest environment.
 
 ## Phase 7 — UI and end-to-end quality
 
@@ -78,7 +78,7 @@ This document is the source of truth for remaining engineering work. It separate
 
 - [ ] Complete Clerk, PostgreSQL, Gemini/Claude, Resend, Arcjet and Inngest configuration using real secrets stored only in provider dashboards.
 - [ ] Verify production migrations against a backed-up staging database before production.
-- [ ] Run full CI and integration suites.
+- [ ] Run full CI and integration suites after the final Inngest changes.
 - [ ] Verify production build and protected routes.
 - [ ] Complete deployment checklist, rollback notes and environment-variable documentation.
 
