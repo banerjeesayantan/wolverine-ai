@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { updateBudget } from "@/actions/budget";
 import { money } from "@/components/wolverine/format";
 
-export function BudgetProgress({ initialBudget, currentExpenses, currency = "USD" }) {
+export function BudgetProgress({ initialBudget, currentExpenses, currency = "USD", fxMissingCount = 0 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [newBudget, setNewBudget] = useState(
     initialBudget?.amount?.toString() || ""
@@ -136,6 +136,11 @@ export function BudgetProgress({ initialBudget, currentExpenses, currency = "USD
             </p>
           </div>
         )}
+      {fxMissingCount > 0 && (
+        <p className="mt-3 text-xs text-gold">
+          {fxMissingCount} transaction(s) were excluded because a fresh reference rate is unavailable. Refresh rates on the FX page.
+        </p>
+      )}
       </CardContent>
     </Card>
   );
