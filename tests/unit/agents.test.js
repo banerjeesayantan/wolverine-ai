@@ -75,6 +75,26 @@ describe("budget monitor (detect -> investigate -> analyse -> recommend -> appro
     expect(repo.updateBudget).not.toHaveBeenCalled();
     expect(store._executions.get(r.executionId).status).toBe("SUCCEEDED");
   });
+  it("a failed parent execution cannot later execute its pending approval", async () => {
+    const failingAfterApproval = {
+      inputSchema: z.object({}),
+      allowedTools: ["update_budget"],
+      run: async ({ callTool }) => {
+        await callTool("update_budget", { amount: "123.00" });
+        throw new Error("failure after proposal");
+      },
+    };
+    const { runtime, repo, store } = setup({ txs: overBudget, extraAgents: { failingAfterApproval } });
+    const result = await runtime.runAgent("alice", "failingAfterApproval", {});
+    expect(result.status).toBe("FAILED");
+    const approval = [...store._approvals.values()][0];
+    await expect(runtime.decideApproval("alice", approval.id, "APPROVE"))
+      .rejects.toThrow(/no longer awaiting approval/);
+    expect(repo.updateBudget).not.toHaveBeenCalled();
+    expect(store._approvals.get(approval.id).status).toBe("REJECTED");
+    expect(store._executions.get(result.executionId).status).toBe("FAILED");
+    expect(store._executions.get(result.executionId).steps.some((step) => step.status === "cancelled")).toBe(true);
+  });
   it("another user cannot see or decide the approval", async () => {
     const { runtime, repo, store } = setup({ txs: overBudget });
     await runtime.runAgent("alice", "budget_monitor", {});
