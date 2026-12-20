@@ -5,25 +5,28 @@ import { db } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth/require-user";
 import { serializeDecimals } from "@/lib/serialize";
 import { toNumber } from "@/lib/money";
-import { toSafeError } from "@/lib/errors";
+import { NotFoundError, toSafeError } from "@/lib/errors";
 import { budgetAmountSchema, idSchema } from "@/lib/validation/finance";
 
 export async function getCurrentBudget(accountId) {
   try {
     const { user } = await requireUser();
     const id = idSchema.parse(accountId);
+    const account = await db.account.findFirst({ where: { id, userId: user.id }, select: { id: true } });
+    if (!account) throw new NotFoundError("Account not found");
 
     const budget = await db.budget.findFirst({ where: { userId: user.id } });
 
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const startOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1); // exclusive: includes the whole last day
+    const startOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
 
     const expenses = await db.transaction.aggregate({
       where: {
         userId: user.id,
-        accountId: id,
+        accountId: account.id,
         type: "EXPENSE",
+        status: "COMPLETED",
         date: { gte: startOfMonth, lt: startOfNextMonth },
       },
       _sum: { amount: true },
@@ -51,6 +54,7 @@ export async function updateBudget(amount) {
     });
 
     revalidatePath("/dashboard");
+    revalidatePath("/command-center");
     return { success: true, data: serializeDecimals(budget) };
   } catch (error) {
     return { success: false, error: toSafeError(error, "updateBudget").message };
