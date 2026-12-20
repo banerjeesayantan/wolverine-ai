@@ -22,8 +22,8 @@ All resources below are in the user's existing personal/main provider accounts, 
 - Clerk: dedicated `Wolverine AI` development application created. Application ID: `app_3Nk2JcNTfjFThX2mdy5rr6coNiu`. The development publishable key is configured in Vercel Preview/Development. The Clerk secret key is not available through the connected account API and still needs to be added directly in Vercel; do not paste it into Git or chat.
 - Sentry: dedicated Next.js project `wolverine-ai` created in the existing `agentbridge-qw` organization; project ID `4512634412204032`. The repository `banerjeesayantan/wolverine-ai` is linked. Its DSN is stored as a sensitive Vercel environment variable for Preview/Development.
 - Neon: dedicated PostgreSQL 18 project `Wolverine AI` created in the existing personal Neon organization, region `aws-ap-southeast-1` (Singapore), project ID `cold-salad-69853996`. A separate `wolverine_ai` database and `wolverine_admin` role were provisioned. Database URLs are stored as sensitive Vercel environment variables for Preview/Development. No production or existing customer data was migrated.
-- Vercel: dedicated project `wolverine-ai` created in the personal team and linked to `banerjeesayantan/wolverine-ai`; project ID `prj_nUY8npDy7DXVNMwnj2TcU7vth4wy`, production branch `main`. Project creation was link-only; no deployment was triggered.
-- Vercel Preview/Development environment variables configured: `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `SENTRY_DSN`, Clerk sign-in/up URL settings, `AI_PROVIDER`, `GEMINI_MODEL`, and `EMAIL_FROM`. Sensitive values are stored encrypted by Vercel. Production variables have not been configured.
+- Vercel: dedicated project `wolverine-ai` created in the personal team and linked to `banerjeesayantan/wolverine-ai`; project ID `prj_nUY8npDy7DXVNMwnj2TcU7vth4wy`. The project uses Node.js 22 and `npm install --legacy-peer-deps`. Its build command runs Prisma migrations only for Preview deployments, then builds the app. Production builds do not run migrations.
+- Vercel Preview/Development environment variables configured: `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `SENTRY_DSN`, Clerk sign-in/up URL settings, `AI_PROVIDER`, `GEMINI_MODEL`, and `EMAIL_FROM`. Vercel stores sensitive values as secrets and does not return them in plaintext. Production variables have not been configured.
 - Still missing: Clerk secret key, Gemini API key, Resend API key and verified sender, Arcjet key, Inngest event/signing keys. No external-provider flow is marked verified until exercised end-to-end.
 
 ## Implemented and verified on main
@@ -51,7 +51,8 @@ All resources below are in the user's existing personal/main provider accounts, 
 - [x] The inherited Welth landing page, fabricated usage claims and testimonials were removed.
 - [x] PR #7 merge commit passed CI run #168, including the strict production dependency audit and PostgreSQL integration tests.
 - [x] Dedicated Wolverine AI Clerk, Sentry, Neon and Vercel resources provisioned without reusing AgentBridge/DeltaFlow resources.
-- [x] Vercel Preview/Development configuration created for database, Clerk public key, Sentry DSN and non-secret app settings; no deployment triggered.
+- [x] Vercel Preview/Development configuration created for the dedicated database, Clerk development public key, Sentry DSN and non-secret app settings.
+- [x] Vercel Preview build configured to apply Prisma migrations before the app build; Production builds skip migrations.
 
 ## Remaining financial correctness and security
 
@@ -76,7 +77,8 @@ All resources below are in the user's existing personal/main provider accounts, 
 - [ ] Verify monthly reports and budget alerts use the same financial definitions as the dashboard.
 - [ ] Verify Inngest schedules, retries, idempotency and operational observability in a live environment.
 - [ ] Add the dedicated Clerk secret key to Vercel Preview/Development and verify sign-up, sign-in, sessions and protected routes.
-- [ ] Apply migrations to the new Neon database and run staging smoke tests.
+- [ ] Confirm the Preview deployment applies all Prisma migrations successfully and verify the resulting Neon schema.
+- [ ] Complete browser smoke tests against the Preview deployment.
 - [ ] Verify Sentry captures a controlled test error and traces from the preview app.
 - [ ] Configure Gemini/Claude, Resend, Arcjet and Inngest using real credentials stored only in provider dashboards.
 - [ ] Run production migrations against a backed-up staging database; verify rollback and recovery procedures.
