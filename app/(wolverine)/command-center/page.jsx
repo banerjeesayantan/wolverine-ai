@@ -19,6 +19,10 @@ export default async function CommandCenterPage() {
         <RunAgentButton agent="financial_analyst" label="Generate AI briefing" />
       </PageHeader>
 
+      <p className="mb-4 text-xs text-[#8A96A8]">
+        Cross-currency analytics use the latest stored reference rates, not historical transaction-date rates. Ledger amounts remain in each account’s native currency.
+      </p>
+
       {d.fxMissingCount > 0 && (
         <div role="alert" className="mb-6 rounded border border-gold/50 px-4 py-3 text-sm text-gold">
           {d.fxMissingCount} transaction(s) were excluded from cross-currency analytics because no fresh reference rate is stored. Refresh reference rates on the FX page; the ledger amounts remain unchanged.
