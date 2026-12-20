@@ -1,5 +1,3 @@
-import { stable } from "./runtime";
-
 // Prisma implementation of the runtime's `store`. Mirrors tests/helpers/fake-agent-store.js.
 export function createPrismaStore(db) {
   return {
@@ -32,7 +30,7 @@ export function createPrismaStore(db) {
         orderBy: { createdAt: "asc" },
       }),
 
-    async createApproval({ userId, executionId, action, payload, payloadKey, expiresAt }) {
+    async createApproval({ userId, executionId, action, payload, payloadKey, expiresAt, now }) {
       try {
         return await db.agentApproval.create({
           data: { userId, executionId, action, payload, payloadKey, expiresAt },
@@ -41,10 +39,19 @@ export function createPrismaStore(db) {
         // A concurrent run may win the partial unique pending-approval index.
         if (error?.code !== "P2002") throw error;
         const existing = await db.agentApproval.findFirst({
-          where: { userId, action, payloadKey, status: "PENDING", expiresAt: { gt: new Date() } },
+          where: { userId, action, payloadKey, status: "PENDING" },
           orderBy: { createdAt: "asc" },
         });
         if (!existing) throw error;
+        if (existing.expiresAt <= now) {
+          await db.agentApproval.updateMany({
+            where: { id: existing.id, status: "PENDING", expiresAt: { lte: now } },
+            data: { status: "EXPIRED", decidedAt: now },
+          });
+          return db.agentApproval.create({
+            data: { userId, executionId, action, payload, payloadKey, expiresAt },
+          });
+        }
         return { ...existing, reused: true };
       }
     },
