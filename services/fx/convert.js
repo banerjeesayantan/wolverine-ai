@@ -1,12 +1,15 @@
 import { D, toDecimal } from "@/lib/money";
 import { ValidationError } from "@/lib/errors";
+import { SUPPORTED_CURRENCIES } from "@/lib/currencies";
 
 // Pure, deterministic FX maths. Rates always come from stored ExchangeRate rows
 // (or the rate recorded on a transaction); nothing here fetches or invents a rate.
 
 const CODE = /^[A-Z]{3}$/;
 export function assertCurrency(code) {
-  if (typeof code !== "string" || !CODE.test(code)) throw new ValidationError(`Invalid currency code: ${code}`);
+  if (typeof code !== "string" || !CODE.test(code) || !SUPPORTED_CURRENCIES.includes(code)) {
+    throw new ValidationError(`Unsupported currency code: ${code}`);
+  }
   return code;
 }
 
