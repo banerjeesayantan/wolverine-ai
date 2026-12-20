@@ -64,7 +64,7 @@ export function AccountCard({ account }) {
             checked={isDefault}
             onCheckedChange={handleDefaultChange}
             disabled={updateDefaultLoading || isDefault}
-            aria-label={`Set ${name} as default account`}
+            aria-label={isDefault ? `${name} is the default account` : `Set ${name} as default account`}
           />
         </div>
       </CardHeader>
