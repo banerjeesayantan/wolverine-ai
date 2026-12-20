@@ -1,7 +1,7 @@
 # Verification checklist
 
 Automated results (run in CI and locally with `npm test`, `npm run lint`):
-unit tests for money, validation, ledger + audit, recurring jobs, analytics, FX, FX provider parsing, AI grounding, agents, and a static authorization guard.
+unit tests for money, validation, ledger + audit, recurring jobs, analytics, FX conversion and normalization, FX provider parsing, AI grounding, agents, Arcjet fail-closed behaviour and a static authorization guard. PostgreSQL integration tests also verify the single-default-account constraint.
 
 Database-level behaviour and Prisma-backed service tests are executed in GitHub Actions against PostgreSQL 16. The CI integration job applies the checked-in migration history with `prisma migrate deploy`, then runs `tests/integration/` including concurrent ledger, recurring-transaction, approval and user-isolation checks.
 
@@ -20,6 +20,8 @@ The items below need live external accounts and have **not** been verified in pr
 ## Currency and FX
 - [ ] Create an EUR account; FX page lists it; "Refresh reference rates" stores rates (confirm the Frankfurter response format; adjust `services/fx/provider.js` if it differs).
 - [ ] Portfolio total equals balance × rate; rate date is shown; an account with no rate is listed as excluded.
+- [ ] Transaction analytics convert native account amounts into the reporting currency using the latest fresh rate; missing-rate transactions are excluded and disclosed without changing ledger values.
+- [ ] Changing reporting currency converts an existing budget amount using a fresh rate; the budget retains its denomination if the conversion cannot be completed.
 
 ## AI and agents
 - [ ] With `AI_PROVIDER=gemini` and `GEMINI_API_KEY` set, "Generate AI briefing" stores a grounded briefing.
@@ -37,4 +39,7 @@ The items below need live external accounts and have **not** been verified in pr
 
 ## Security
 - [ ] `/api/seed` returns 404. Unauthenticated requests to `/command-center`, `/agents`, `/risk`, `/fx` redirect to sign-in.
+- [ ] First sign-in creates one local user row even when the header and a protected page render concurrently.
+- [ ] With production keys absent, protected financial mutations fail closed; with development keys absent, the app displays the setup state without crashing.
+- [ ] Production email requires both `RESEND_API_KEY` and a verified `EMAIL_FROM`; provider errors are not exposed to users or raw logs.
 - [ ] `npm audit --omit=dev` and review `docs/dependency-audit.md`.
