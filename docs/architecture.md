@@ -8,7 +8,7 @@ flowchart LR
     LED[transactions/ledger<br/>atomic writes + audit]
     REC[transactions/recurring<br/>compare-and-set]
     ANA[analytics/engine<br/>Decimal maths]
-    FX[fx/convert + provider]
+    FX[fx/convert + analytics + provider]
     AI[ai/insights<br/>grounding checks]
     AG[agents/runtime + tools + agents]
   end
@@ -38,10 +38,10 @@ flowchart LR
 
 **Recurring posting** (`services/transactions/recurring.js`): claims the schedule with `updateMany` keyed on the `nextRecurringDate` that was read. Of two concurrent runs only one claim succeeds; claim, posting, balance and audit commit together.
 
-**AI briefing** (`services/ai/insights.js`): engine output becomes an evidence object; the selected Gemini or Claude provider returns JSON; the response is schema-checked, every `evidenceKey` must exist, and every number in the text must appear in the evidence. Failure falls back to a template built only from evidence.
+**Cross-currency analytics** (`services/fx/analytics.js`): transaction amounts are normalized into the user's reporting currency with a fresh stored reference rate. Missing-rate rows are excluded from aggregates and surfaced to the UI; the underlying ledger amount is never modified. Budget amounts store their currency and are converted transactionally when reporting currency changes.\n\n**AI briefing** (`services/ai/insights.js`): engine output becomes an evidence object; the selected Gemini or Claude provider returns JSON; the response is schema-checked, every `evidenceKey` must exist, and every number in the text must appear in the evidence. Failure falls back to a template built only from evidence.
 
 **Agent run with approval** (`services/agents/runtime.js`): the agent calls tools by name; a tool outside its allow-list is denied and recorded; consequential tools create one open approval per (user, action, payload), enforced by a PostgreSQL partial unique index; `decideApproval` is user-scoped, checks expiry, claims the approval with compare-and-set, re-validates the stored payload, then executes.
 
 ## Data model additions (additive only)
 
-`Account.currency`, `User.baseCurrency`, FX record fields on `Transaction`, and new tables `ExchangeRate`, `TransactionAudit`, `FinancialInsight`, `RiskAlert`, `AgentExecution`, `AgentApproval`. Audit rows intentionally have no foreign key to `Transaction`, so history survives deletion.
+`Account.currency`, `User.baseCurrency`, `Budget.currency`, FX record fields on `Transaction`, and new tables `ExchangeRate`, `TransactionAudit`, `FinancialInsight`, `RiskAlert`, `AgentExecution`, `AgentApproval`. Audit rows intentionally have no foreign key to `Transaction`, so history survives deletion.
