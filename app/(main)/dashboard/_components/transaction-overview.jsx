@@ -138,7 +138,7 @@ export function DashboardOverview({ accounts, transactions }) {
                       ) : (
                         <ArrowUpRight className="mr-1 h-4 w-4" />
                       )}
-                      ${money(transaction.amount, currency)}
+                      {money(transaction.amount, currency)}
                     </div>
                   </div>
                 </div>
