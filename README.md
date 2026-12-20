@@ -12,14 +12,14 @@ Wolverine AI started from the open-source [AI Finance Platform](https://github.c
 |---|---|
 | Command Center | Net position, income/expenses, savings rate, cash-flow chart, category breakdown, budget status, alerts, forecast, AI briefing, recent activity. All figures are computed from your records. |
 | Financial Operations | Accounts (with currency), transactions, budgets, receipt scanning, recurring transactions (the original app screens). |
-| AI Intelligence | Anomaly detection, explainable forecast, saved AI briefings. |
+| AI Intelligence | Anomaly detection, explainable forecast, saved AI briefings (Gemini by default; Claude can be selected with `AI_PROVIDER=anthropic`). |
 | Cross-Border & FX | Per-account currency, stored ECB reference rates, as-of rate selection, portfolio valuation, exposure, unrealised FX gain/loss and conversion-cost functions. Analysis only; no money is moved. |
 | Agent Operations | Financial Analyst, Budget Monitor, Financial Reporter. Tool allow-lists, schema-validated inputs, approval for consequential actions, step log, retries, token tracking. |
 | Risk & Audit | Risk alerts, atomic transaction audit trail, integration configuration status. |
 
 ## Design principles
 
-- **Calculation is separate from interpretation.** `services/analytics` and `services/fx` compute every number with Decimal arithmetic. Gemini receives that evidence and may only explain it; output is schema-validated, must cite real evidence keys, and is rejected if it contains a figure that is not in the evidence (a deterministic narrative is used instead).
+- **Calculation is separate from interpretation.** `services/analytics` and `services/fx` compute every number with Decimal arithmetic. The configured Gemini or Claude provider receives that evidence and may only explain it; output is schema-validated, must cite real evidence keys, and is rejected if it contains a figure that is not in the evidence (a deterministic narrative is used instead).
 - **Least authority for agents.** An agent can call only its allow-listed tools. `update_budget` and `send_report_email` never run during an agent run: they create an approval request that is user-scoped, expires, and can be decided once.
 - **Every query is scoped to the signed-in user.** Server actions start with `requireUser()` (enforced by a test that fails if one doesn't), and ownership of every referenced account/transaction is verified inside the database transaction.
 - **Atomic money movement.** Balance changes are atomic increments in the same DB transaction as the ledger change and its audit record.
@@ -28,7 +28,7 @@ See [docs/architecture.md](docs/architecture.md).
 
 ## Run locally (Windows, macOS, Linux)
 
-Requirements: Node.js 20 or newer, a PostgreSQL database (a free Neon project works), and accounts for Clerk, Google AI Studio (Gemini), Resend and Arcjet.
+Requirements: Node.js 20 or newer, a PostgreSQL database (a free Neon project works), and accounts for Clerk, Google AI Studio (Gemini) or Anthropic (Claude), Resend and Arcjet.
 
 ```
 git clone https://github.com/banerjeesayantan/wolverine-ai
