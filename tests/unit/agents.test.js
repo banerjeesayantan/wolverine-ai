@@ -151,6 +151,24 @@ describe("reliability", () => {
     let n = 0;
     return { inputSchema: z.object({}), allowedTools: [], run: async () => { if (n++ < failures) throw retryable ? new RetryableError("503") : new Error("boom"); return { ok: true, calls: n }; } };
   };
+  it("keeps a same-run approval pending when a retry reuses it", async () => {
+    let calls = 0;
+    const retryAfterApproval = {
+      inputSchema: z.object({}),
+      allowedTools: ["update_budget"],
+      run: async ({ callTool }) => {
+        const result = await callTool("update_budget", { amount: "123.00" });
+        if (calls++ === 0) throw new RetryableError("temporary failure after approval creation");
+        return result;
+      },
+    };
+    const { runtime, store } = setup({ txs: overBudget, extraAgents: { retryAfterApproval } });
+    const result = await runtime.runAgent("alice", "retryAfterApproval", {});
+    expect(result).toMatchObject({ status: "AWAITING_APPROVAL", attempts: 2 });
+    expect(store._approvals.size).toBe(1);
+    expect(store._executions.get(result.executionId).status).toBe("AWAITING_APPROVAL");
+    expect(store._executions.get(result.executionId).steps.some((step) => step.status === "approval_already_pending")).toBe(true);
+  });
   it("retries transient failures with backoff, then succeeds", async () => {
     const sleep = vi.fn(async () => {});
     const { runtime, store } = setup({ extraAgents: { flaky: flaky(2) }, runtimeOpts: { sleep } });
