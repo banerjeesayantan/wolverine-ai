@@ -41,6 +41,14 @@ describe("Gemini REST adapter", () => {
     expect(model.name).toBe("gemini-test-model");
   });
 
+  it("upgrades retired Gemini 2.5 deployment settings to the supported default", () => {
+    const model = createGeminiModel({
+      GEMINI_API_KEY: "server-test-key",
+      GEMINI_MODEL: "gemini-2.5-flash",
+    }, vi.fn());
+    expect(model.name).toBe("gemini-3.8-flash");
+  });
+
   it("sends receipt images as inline multimodal input and requests JSON", async () => {
     const fetchImpl = vi.fn(async () => okResponse('{"amount":12.5}'));
     const model = createGeminiModel({ GEMINI_API_KEY: "server-test-key" }, fetchImpl);
