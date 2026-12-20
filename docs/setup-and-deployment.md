@@ -2,7 +2,7 @@
 
 ## Environment variables
 
-See `.env.example`. Server-only secrets (`CLERK_SECRET_KEY`, `GEMINI_API_KEY`, `RESEND_API_KEY`, `ARCJET_KEY`, `DATABASE_URL`, Inngest keys) must never be prefixed `NEXT_PUBLIC_`. Only `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and the Clerk URL settings are public.
+See `.env.example`. `AI_PROVIDER` defaults to `gemini`; set it to `anthropic` to use Claude. The selected provider key must be configured. Server-only secrets (`CLERK_SECRET_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `RESEND_API_KEY`, `ARCJET_KEY`, `DATABASE_URL`, Inngest keys) must never be prefixed `NEXT_PUBLIC_`. Only `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and the Clerk URL settings are public.
 
 ## Database migration (do this deliberately)
 
