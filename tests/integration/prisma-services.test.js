@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 // End-to-end checks of the real services against a real database through Prisma.
-// Runs in CI (PRISMA_INTEGRATION=1, after `prisma generate` and `prisma db push`) against a throwaway database.
+// Runs in CI (PRISMA_INTEGRATION=1, after `prisma generate` and `prisma migrate deploy`) against a throwaway database.
 // NOTE: written without the ability to execute Prisma in the authoring sandbox; first CI run is its first run.
 
 const enabled = process.env.PRISMA_INTEGRATION === "1";
@@ -147,6 +147,22 @@ run("agents on a real database", () => {
     const exec = await db.agentExecution.findUnique({ where: { id: r.executionId } });
     expect(exec.status).toBe("SUCCEEDED");
     expect(exec.steps.map((s) => s.tool)).toContain("create_risk_alert");
+  });
+
+  it("concurrent agent runs create only one pending approval for the same action and payload", async () => {
+    const u = await mkUser("agent_race");
+    const a = await mkAccount(u.id);
+    await db.budget.create({ data: { userId: u.id, amount: "100.00" } });
+    await createTransactionForUser(db, u.id, input(a.id, { amount: "250.00", category: "housing" }));
+
+    const runtime = createRuntime({ store: createPrismaStore(db), repo: createPrismaRepo(db), tools, agents, email: null, model: null });
+    const results = await Promise.all([
+      runtime.runAgent(u.id, "budget_monitor", {}),
+      runtime.runAgent(u.id, "budget_monitor", {}),
+    ]);
+
+    expect(results.map((r) => r.status).sort()).toEqual(["AWAITING_APPROVAL", "SUCCEEDED"]);
+    expect(await db.agentApproval.count({ where: { userId: u.id, status: "PENDING" } })).toBe(1);
   });
 
   it("repo methods are isolated per user", async () => {
