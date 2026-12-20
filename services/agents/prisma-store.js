@@ -48,9 +48,19 @@ export function createPrismaStore(db) {
             where: { id: existing.id, status: "PENDING", expiresAt: { lte: now } },
             data: { status: "EXPIRED", decidedAt: now },
           });
-          return db.agentApproval.create({
-            data: { userId, executionId, action, payload, payloadKey, expiresAt },
-          });
+          try {
+            return await db.agentApproval.create({
+              data: { userId, executionId, action, payload, payloadKey, expiresAt },
+            });
+          } catch (retryError) {
+            if (retryError?.code !== "P2002") throw retryError;
+            const winner = await db.agentApproval.findFirst({
+              where: { userId, action, payloadKey, status: "PENDING", expiresAt: { gt: now } },
+              orderBy: { createdAt: "asc" },
+            });
+            if (!winner) throw retryError;
+            return { ...winner, reused: true };
+          }
         }
         return { ...existing, reused: true };
       }
