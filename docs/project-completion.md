@@ -12,8 +12,10 @@ This is the source of truth for engineering completion. A feature is complete on
 - PR #7 merge commit: `c1261535f4c4656a4c6f53c1f979339acfca0160`.
 - CI run [#168](https://github.com/banerjeesayantan/wolverine-ai/actions/runs/50636514847) passed lint, unit tests, production build, strict production dependency audit, PostgreSQL 16 migration deployment and integration tests.
 - Main uses Next.js 16.4.5, ESLint 10 and the checked-in Prisma migration history.
-- PR #8 (documentation-only release-readiness and dedicated service setup): merged on 20 December 2026; merge commit `e465fa3c3ea627617d910c2d43a5b35595a9c0b0`.
-- CI run [#178](https://github.com/banerjeesayantan/wolverine-ai/actions/runs/50638811011) passed both quality and integration jobs on the release-readiness branch.
+- PR #8 (release-readiness and dedicated service setup): merged on 20 December 2026; merge commit `e465fa3c3ea627617d910c2d43a5b35595a9c0b0`.
+- PR #10 (ledger concurrency, approval lifecycle, Sentry and Next.js runtime hardening): merged on 20 December 2026; merge commit `661dea524678e31b3328d54d08a4e1569b40f888`.
+- PR #11 (agent approval retry/failure settlement): merged on 20 December 2026; merge commit `59b87cf6aef9757686ea05edbf269f4e31039062`.
+- Main CI run [#259](https://github.com/banerjeesayantan/wolverine-ai/actions/runs/50642979232) passed quality and PostgreSQL integration jobs, including lint, unit tests, production build, production dependency audit and migration deployment.
 - No real credentials are stored in Git.
 
 ## Dedicated service resources (created 20 December 2026)
@@ -26,9 +28,9 @@ All resources below are in the user's existing personal/main provider accounts, 
 - Vercel: dedicated project `wolverine-ai` created in the personal team and linked to `banerjeesayantan/wolverine-ai`; project ID `prj_nUY8npDy7DXVNMwnj2TcU7vth4wy`. The project uses Node.js 22 and `npm install --legacy-peer-deps`. Its build command runs Prisma migrations only for Preview deployments, then builds the app. Production builds skip migrations. The `commandForIgnoringBuildStep` setting skips pushes to `main` pending explicit release approval (Vercel Hobby does not support deployment policies). Preview deployment from the release-readiness branch is READY at `https://wolverine-ai-git-docs-wolveri-579ea5-banerjeesayantans-projects.vercel.app` (Vercel SSO protection enabled).
 - Vercel Preview/Development environment variables configured: `DATABASE_URL`, `DIRECT_URL` (now targeting `wolverine-preview-clean`), `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `SENTRY_DSN`, Clerk sign-in/up URL settings, `AI_PROVIDER`, `GEMINI_MODEL`, and `EMAIL_FROM`. Vercel stores sensitive values as secrets and does not return them in plaintext. Production variables have not been configured.
 - A Git push to `main` automatically attempted a Vercel Production build after PR #8 merged. It was canceled before deployment; no production release occurred. The Vercel ignore-build-step now holds `main` pushes until explicit release approval.
-- Still missing: Clerk secret key, Gemini API key, Resend API key and verified sender, Arcjet key, Inngest event/signing keys, and optional `SENTRY_AUTH_TOKEN` for source-map uploads. Sentry SDK/instrumentation is implemented on PR #10 but not yet merged; a real preview error event and trace still need verification. No external-provider flow is marked verified until exercised end-to-end.
+- Still missing: Clerk secret key, Gemini API key, Resend API key and verified sender, Arcjet key, Inngest event/signing keys, and optional `SENTRY_AUTH_TOKEN` for source-map uploads. Sentry SDK/instrumentation was merged in PR #10; a real preview error event and trace still need verification. No external-provider flow is marked verified until exercised end-to-end.
 
-## Work under review in PR #10
+## Implemented in merged PR #10
 
 - [x] Add an additive Prisma transaction-version migration for optimistic concurrency.
 - [x] Prevent stale concurrent transaction edits from applying multiple balance deltas.
@@ -65,6 +67,9 @@ All resources below are in the user's existing personal/main provider accounts, 
 - [x] Production email requires a configured sender; raw provider exceptions are not logged or returned.
 - [x] The inherited Welth landing page, fabricated usage claims and testimonials were removed.
 - [x] PR #7 merge commit passed CI run #168, including the strict production dependency audit and PostgreSQL integration tests.
+- [x] PR #10 merged ledger concurrency, Next.js 16 proxy/runtime hardening, and privacy-scrubbed Sentry instrumentation.
+- [x] PR #11 merged agent approval retry/failure lifecycle and atomic execution-step persistence fixes.
+- [x] Main CI run #259 passed lint, unit tests, production build, production dependency audit, Prisma migration deployment and PostgreSQL integration tests.
 - [x] Dedicated Wolverine AI Clerk, Sentry, Neon and Vercel resources provisioned without reusing AgentBridge/DeltaFlow resources.
 - [x] Vercel Preview/Development configuration created for the dedicated database, Clerk development public key, Sentry DSN and non-secret app settings.
 - [x] Vercel Preview build configured to apply Prisma migrations before the app build; Production builds skip migrations.
@@ -96,7 +101,7 @@ All resources below are in the user's existing personal/main provider accounts, 
 - [x] Vercel Preview deployment applied all 11 Prisma migrations and completed a successful Next.js production build.
 - [ ] Re-run the Prisma/PostgreSQL integration suite on the clean Neon Preview branch with a suitably sized compute. The first live Preview attempt stalled under concurrent database tests and was canceled; do not count it as a pass. GitHub CI run #178 passed the same integration suite against ephemeral PostgreSQL 16.
 - [ ] Complete browser smoke tests against the Preview deployment.
-- [ ] Integrate the Sentry SDK/instrumentation, then verify a controlled test error and traces from the preview app.
+- [x] Integrate the Sentry SDK/instrumentation with privacy scrubbing; [ ] verify a controlled test error and traces from the preview app.
 - [ ] Verify the Vercel Production Branch is `main` before any release.
 - [ ] Configure Gemini/Claude, Resend, Arcjet and Inngest using real credentials stored only in provider dashboards.
 - [ ] Run production migrations against a backed-up staging database; verify rollback and recovery procedures.
