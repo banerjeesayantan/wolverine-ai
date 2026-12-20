@@ -19,7 +19,7 @@ export async function getCommandCenterData() {
     repo.getTransactions(user.id, { from, to }),
     repo.getBudget(user.id),
     repo.getAccounts(user.id),
-    repo.getRates(),
+    repo.getRates(user.id),
     db.financialInsight.findFirst({ where: { userId: user.id, kind: "briefing" }, orderBy: { createdAt: "desc" } }),
     db.riskAlert.findMany({ where: { userId: user.id, status: "OPEN" }, orderBy: { createdAt: "desc" }, take: 5 }),
     db.transaction.findMany({ where: { userId: user.id }, orderBy: { date: "desc" }, take: 8, include: { account: { select: { name: true, currency: true } } } }),
@@ -31,6 +31,7 @@ export async function getCommandCenterData() {
   const liabilities = accounts.filter((a) => Number(a.balance) < 0);
   return {
     month, baseCurrency: user.baseCurrency,
+    fxMissingCount: txs.filter((t) => t.fxMissing).length,
     summary, series,
     budget: budget ? budgetStatus(budget.amount, summary.expense) : null,
     anomalies: detectAnomalies(txs).filter((a) => monthKey(a.date) === month).slice(0, 5).map((a) => ({ ...a, date: a.date.toISOString() })),
