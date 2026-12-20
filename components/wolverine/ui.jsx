@@ -35,7 +35,7 @@ export function Figure({ label, value, tone = "", note }) {
 
 const PILL = {
   OK: "border-gain/40 text-gain", SUCCEEDED: "border-gain/40 text-gain", RESOLVED: "border-gain/40 text-gain", EXECUTED: "border-gain/40 text-gain", APPROVED: "border-gain/40 text-gain",
-  WARNING: "border-gold/50 text-gold", AWAITING_APPROVAL: "border-gold/50 text-gold", PENDING: "border-gold/50 text-gold", ACKNOWLEDGED: "border-gold/50 text-gold", RUNNING: "border-gold/50 text-gold",
+  WARNING: "border-gold/50 text-gold", SETUP: "border-gold/50 text-gold", AWAITING_APPROVAL: "border-gold/50 text-gold", PENDING: "border-gold/50 text-gold", ACKNOWLEDGED: "border-gold/50 text-gold", RUNNING: "border-gold/50 text-gold",
   OVER: "border-loss/50 text-loss", CRITICAL: "border-loss/50 text-loss", FAILED: "border-loss/50 text-loss", REJECTED: "border-loss/50 text-loss", OPEN: "border-loss/50 text-loss",
 };
 export function Pill({ children }) {
