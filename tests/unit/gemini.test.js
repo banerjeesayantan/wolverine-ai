@@ -72,8 +72,9 @@ describe("Gemini REST adapter", () => {
       async () => ({ ok: false, status: 429, text: async () => "private provider response" }),
     );
 
-    await expect(model.generate("prompt")).rejects.toThrow("Gemini request failed with status 429");
-    await expect(model.generate("prompt")).rejects.not.toThrow("private provider response");
+    const error = await model.generate("prompt").catch((caught) => caught);
+    expect(error.message).toBe("Gemini request failed with status 429");
+    expect(error.message).not.toContain("private provider response");
   });
 
   it("rejects empty model output instead of passing it to callers", async () => {
