@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { D, toDecimal, parseMoneyInput } from "@/lib/money";
+import { parseMoneyInput } from "@/lib/money";
 import { defineTool } from "./runtime";
 import { monthlySummary, cashFlowSeries, budgetStatus, detectAnomalies, forecastCashFlow, monthRange } from "@/services/analytics/engine";
 import { buildEvidence, generateInsight } from "@/services/ai/insights";
