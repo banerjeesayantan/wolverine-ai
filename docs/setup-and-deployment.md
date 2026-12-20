@@ -14,7 +14,7 @@ The repository includes a reviewed additive migration that brings the original f
 4. For future schema changes, use `npx prisma migrate dev --name <descriptive_name>` against a development database, inspect the generated SQL, and commit the migration with the matching schema change.
 5. For production, take a database backup first, then run `npx prisma migrate deploy` as a controlled release step. The application build does not run migrations.
 
-The Wolverine AI migration is additive: existing account currency values are initialized to USD, the user's reporting currency defaults to USD, transaction FX fields are nullable, and the new feature tables are created without deleting existing financial records. Confirm the user's intended currency before relying on the USD default for pre-existing accounts.
+The Wolverine AI migrations are additive: existing account currency values are initialized to USD, the user's reporting currency defaults to USD, transaction FX fields are nullable, budget currency is recorded explicitly, and the new feature tables are created without deleting financial records. Existing budgets are assigned the user's current reporting currency. A partial unique index preserves the single-default-account invariant; if legacy data contains multiple defaults, the oldest default is retained. Confirm the user's intended currency before relying on the USD default for pre-existing accounts.
 
 ## Vercel
 
