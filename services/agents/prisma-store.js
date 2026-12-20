@@ -18,11 +18,14 @@ export function createPrismaStore(db) {
         },
       }),
 
+    // PostgreSQL JSONB concatenation is atomic. A read/modify/write here can
+    // lose one of two approval decisions appended concurrently to the same run.
     appendStep: (id, step) =>
-      db.$transaction(async (tx) => {
-        const e = await tx.agentExecution.findUnique({ where: { id }, select: { steps: true } });
-        await tx.agentExecution.update({ where: { id }, data: { steps: [...(e?.steps ?? []), step] } });
-      }),
+      db.$executeRaw`
+        UPDATE "agent_executions"
+        SET "steps" = COALESCE("steps", '[]'::jsonb) || ${JSON.stringify(step)}::jsonb
+        WHERE "id" = ${id}
+      `,
 
     findPendingApproval: (userId, action, payloadKey, now) =>
       db.agentApproval.findFirst({
