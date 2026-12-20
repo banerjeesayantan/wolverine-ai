@@ -26,7 +26,7 @@ This document is the source of truth for remaining engineering work. It separate
 - [x] Verify migration history from an empty PostgreSQL database in GitHub Actions.
 - [ ] Verify upgrade from the previous schema without deleting existing user data.
 - [x] Change CI integration setup to apply migrations with `prisma migrate deploy`, not `db push`.
-- [ ] Add database-level coverage for agent approval deduplication and concurrent requests.
+- [x] Add database-level coverage for agent approval deduplication and concurrent requests.
 - [ ] Verify indexes, unique constraints, foreign-key behaviour and rollback expectations.
 
 ## Phase 3 — Financial correctness and authorization
@@ -50,11 +50,11 @@ This document is the source of truth for remaining engineering work. It separate
 
 ## Phase 5 — AI provider architecture
 
-- [ ] Preserve the existing grounded Gemini insight flow and deterministic fallback.
+- [x] Preserve the existing grounded Gemini insight flow and deterministic fallback.
 - [x] Introduce a provider-neutral model interface.
 - [x] Add an optional Anthropic Claude adapter with structured-output validation and request timeout. Provider failures use the existing deterministic fallback.
 - [x] Keep provider choice server-side; never expose provider secrets to the browser.
-- [ ] Add provider selection through server configuration, with Gemini remaining the default until configured.
+- [x] Add provider selection through server configuration, with Gemini remaining the default until configured.
 - [x] Test valid provider responses and unavailable/error cases using mocks; grounding tests cover malformed and fabricated narratives.
 - [ ] Record provider/model and token usage where returned; do not log prompts containing unnecessary personal data.
 
