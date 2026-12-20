@@ -45,7 +45,7 @@ describe("Gemini REST adapter", () => {
     const fetchImpl = vi.fn(async () => okResponse('{"amount":12.5}'));
     const model = createGeminiModel({ GEMINI_API_KEY: "server-test-key" }, fetchImpl);
 
-    await expect(model.generateImage("Read this receipt", {
+    await expect(model.generateFromImage("Read this receipt", {
       data: "base64-image-data",
       mimeType: "image/jpeg",
     })).resolves.toMatchObject({ text: '{"amount":12.5}' });
