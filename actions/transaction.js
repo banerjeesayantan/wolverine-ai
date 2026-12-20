@@ -1,6 +1,6 @@
 "use server";
 
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { createGeminiModel } from "@/services/ai/gemini";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth/require-user";
@@ -104,23 +104,18 @@ export async function scanReceipt(file) {
   try {
     const { clerkUserId } = await requireUser();
     await enforceRateLimit(clerkUserId, receiptLimiter);
-    if (!process.env.GEMINI_API_KEY) {
+    const model = createGeminiModel();
+    if (!model) {
       return { success: false, error: "Receipt scanning is not configured in this environment." };
     }
     const { buffer, mimeType } = await validateReceiptUpload(file);
 
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    const model = genAI.getGenerativeModel({
-      model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-      generationConfig: { responseMimeType: "application/json" },
+    const result = await model.generateImage(RECEIPT_PROMPT, {
+      data: buffer.toString("base64"),
+      mimeType,
     });
-
-    const result = await model.generateContent([
-      { inlineData: { data: buffer.toString("base64"), mimeType } },
-      RECEIPT_PROMPT,
-    ]);
     // Model output is untrusted: schema-validated and normalised before it reaches the form.
-    return parseReceiptResponse(result.response.text());
+    return parseReceiptResponse(result.text);
   } catch (error) {
     return { success: false, error: toSafeError(error, "scanReceipt").message };
   }
