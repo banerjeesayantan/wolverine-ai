@@ -17,8 +17,8 @@ export async function processRecurringTransaction(db, { transactionId, userId, n
     const nextDate = nextRecurringDateAfter(template.date, template.recurringInterval, now);
     if (!nextDate) return { status: "skipped" };
     const claim = await tx.transaction.updateMany({
-      where: { id: template.id, userId, nextRecurringDate: template.nextRecurringDate },
-      data: { lastProcessed: now, nextRecurringDate: nextDate },
+      where: { id: template.id, userId, version: template.version, nextRecurringDate: template.nextRecurringDate },
+      data: { lastProcessed: now, nextRecurringDate: nextDate, version: { increment: 1 } },
     });
     if (claim.count !== 1) return { status: "already-processed" };
 
