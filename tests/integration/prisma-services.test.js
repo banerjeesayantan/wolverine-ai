@@ -67,6 +67,35 @@ run("ledger on a real database", () => {
     expect(await db.transactionAudit.count({ where: { userId: u.id, action: "CREATE" } })).toBe(25);
   });
 
+  it("serializes concurrent edits so only one balance delta is applied", async () => {
+    const u = await mkUser("edit_race");
+    const a = await mkAccount(u.id);
+    const t = await createTransactionForUser(db, u.id, input(a.id, { amount: "100.00" }));
+    const results = await Promise.allSettled([
+      updateTransactionForUser(db, u.id, t.id, input(a.id, { amount: "200.00" })),
+      updateTransactionForUser(db, u.id, t.id, input(a.id, { amount: "300.00" })),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
+    const final = await db.transaction.findUnique({ where: { id: t.id } });
+    expect(await balanceOf(a.id)).toBe((1000 - Number(final.amount)).toFixed(2));
+    expect(await db.transactionAudit.count({ where: { transactionId: t.id, action: "UPDATE" } })).toBe(1);
+  });
+
+  it("serializes concurrent deletes so the account balance is reversed once", async () => {
+    const u = await mkUser("delete_race");
+    const a = await mkAccount(u.id);
+    const t = await createTransactionForUser(db, u.id, input(a.id, { amount: "100.00" }));
+    const results = await Promise.allSettled([
+      deleteTransactionsForUser(db, u.id, [t.id]),
+      deleteTransactionsForUser(db, u.id, [t.id]),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
+    expect(await balanceOf(a.id)).toBe("1000.00");
+    expect(await db.transactionAudit.count({ where: { transactionId: t.id, action: "DELETE" } })).toBe(1);
+  });
+
   it("refuses another user's account and writes nothing", async () => {
     const alice = await mkUser("alice");
     const bob = await mkUser("bob");
