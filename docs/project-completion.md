@@ -52,7 +52,7 @@ All resources below are in the user's existing personal/main provider accounts, 
 - [x] PR #7 merge commit passed CI run #168, including the strict production dependency audit and PostgreSQL integration tests.
 - [x] Dedicated Wolverine AI Clerk, Sentry, Neon and Vercel resources provisioned without reusing AgentBridge/DeltaFlow resources.
 - [x] Vercel Preview/Development configuration created for the dedicated database, Clerk development public key, Sentry DSN and non-secret app settings.
-- [x] Vercel Preview build configured to apply Prisma migrations and run the real integration suite before the app build; Production builds skip both.
+- [x] Vercel Preview build configured to apply Prisma migrations before the app build; Production builds skip migrations.
 
 ## Remaining financial correctness and security
 
@@ -78,7 +78,7 @@ All resources below are in the user's existing personal/main provider accounts, 
 - [ ] Verify Inngest schedules, retries, idempotency and operational observability in a live environment.
 - [ ] Add the dedicated Clerk secret key to Vercel Preview/Development and verify sign-up, sign-in, sessions and protected routes.
 - [x] Vercel Preview deployment applied all 11 Prisma migrations and completed a successful Next.js production build.
-- [ ] Confirm the real Prisma/PostgreSQL integration suite passes against the dedicated Neon database in the updated Preview build.
+- [ ] Re-run the Prisma/PostgreSQL integration suite on the clean Preview branch with a suitably sized compute. The first live Preview test run was canceled after it stalled; the migration and Next.js build had completed successfully. Do not count that attempt as a passing test.
 - [ ] Complete browser smoke tests against the Preview deployment.
 - [ ] Integrate the Sentry SDK/instrumentation, then verify a controlled test error and traces from the preview app.
 - [ ] Verify the Vercel Production Branch is `main` before any release.
