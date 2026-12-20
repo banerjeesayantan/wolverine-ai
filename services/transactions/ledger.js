@@ -1,4 +1,4 @@
-import { NotFoundError } from "@/lib/errors";
+import { AppError, NotFoundError } from "@/lib/errors";
 import { D, signedAmount, toDecimal } from "@/lib/money";
 import { calculateNextRecurringDate } from "./recurrence";
 
@@ -77,10 +77,19 @@ export async function updateTransactionForUser(db, userId, transactionId, input,
     const oldEffect = signedAmount(original.type, original.amount);
     const newEffect = signedAmount(input.type, input.amount);
 
-    const updated = await tx.transaction.update({
-      where: { id: transactionId, userId },
-      data: { ...dataFrom(input), ...scheduleForUpdate(original, input) },
+    const claimed = await tx.transaction.updateMany({
+      where: { id: transactionId, userId, version: original.version },
+      data: {
+        ...dataFrom(input),
+        ...scheduleForUpdate(original, input),
+        version: { increment: 1 },
+      },
     });
+    if (claimed.count !== 1) {
+      throw new AppError("This transaction changed while you were editing it. Refresh and try again.", "CONCURRENT_MODIFICATION", 409);
+    }
+    const updated = await tx.transaction.findFirst({ where: { id: transactionId, userId } });
+    if (!updated) throw new NotFoundError("Transaction not found");
     await audit(tx, { userId, transactionId, action: "UPDATE", before: snap(original), after: snap(updated), actor });
 
     if (original.accountId === input.accountId) {
@@ -106,7 +115,10 @@ export async function deleteTransactionsForUser(db, userId, ids, { actor = "user
       const prev = changeByAccount.get(t.accountId) ?? new D(0);
       changeByAccount.set(t.accountId, prev.minus(signedAmount(t.type, t.amount))); // deleting reverses the effect
     }
-    await tx.transaction.deleteMany({ where: { id: { in: owned.map((t) => t.id) }, userId } });
+    const deleted = await tx.transaction.deleteMany({ where: { id: { in: owned.map((t) => t.id) }, userId } });
+    if (deleted.count !== owned.length) {
+      throw new AppError("One or more transactions changed while you were deleting them. Refresh and try again.", "CONCURRENT_MODIFICATION", 409);
+    }
     for (const t of owned) await audit(tx, { userId, transactionId: t.id, action: "DELETE", before: snap(t), actor });
     for (const [accountId, change] of changeByAccount) {
       if (!change.isZero()) await tx.account.update({ where: { id: accountId }, data: increment(change) });
