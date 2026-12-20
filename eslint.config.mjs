@@ -7,7 +7,7 @@ const nextRules = {
 
 export default [
   {
-    files: ["**/*.{js,jsx,mjs}"],
+    files: ["**/*.js", "**/*.jsx", "**/*.mjs"],
     languageOptions: {
       parserOptions: {
         ecmaFeatures: { jsx: true },
