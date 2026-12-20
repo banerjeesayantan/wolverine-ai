@@ -26,7 +26,7 @@ export async function getCurrentBudget() {
     return {
       budget: budget ? serializeDecimals(budget) : null,
       currentExpenses: toNumber(currentExpenses),
-      currency: user.baseCurrency,
+      currency: budget?.currency || user.baseCurrency,
     };
   } catch (error) {
     throw toSafeError(error, "getCurrentBudget");
@@ -41,8 +41,8 @@ export async function updateBudget(amount) {
 
     const budget = await db.budget.upsert({
       where: { userId: user.id },
-      update: { amount: value },
-      create: { userId: user.id, amount: value },
+      update: { amount: value, currency: user.baseCurrency },
+      create: { userId: user.id, amount: value, currency: user.baseCurrency },
     });
 
     revalidatePath("/dashboard");
