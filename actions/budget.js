@@ -27,6 +27,7 @@ export async function getCurrentBudget() {
     return {
       budget: budget ? serializeDecimals(budget) : null,
       currentExpenses: toNumber(currentExpenses),
+      fxMissingCount: transactions.filter((transaction) => transaction.fxMissing).length,
       currency: budget?.currency || user.baseCurrency,
     };
   } catch (error) {
