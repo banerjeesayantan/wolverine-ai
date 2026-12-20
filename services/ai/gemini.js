@@ -59,7 +59,7 @@ export function createGeminiModel(env = process.env, fetchImpl = globalThis.fetc
     generate(prompt) {
       return request([{ text: String(prompt) }], { json: true });
     },
-    generateImage(prompt, { data, mimeType }) {
+    generateFromImage(prompt, { data, mimeType }) {
       if (!data || !mimeType) throw new Error("A valid image and MIME type are required");
       return request([
         { text: String(prompt) },
