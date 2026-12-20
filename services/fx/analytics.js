@@ -8,6 +8,8 @@ import { pickRate } from "./convert";
  * without a fresh usable rate are marked and excluded from aggregate analytics.
  */
 export function normalizeTransactions(transactions, baseCurrency, rates, asOf = new Date()) {
+  const conversions = new Map();
+
   return transactions.map((transaction) => {
     const accountCurrency = transaction.account?.currency || transaction.currency || baseCurrency;
     const nativeAmount = toDecimal(transaction.amount);
@@ -22,25 +24,33 @@ export function normalizeTransactions(transactions, baseCurrency, rates, asOf = 
       };
     }
 
-    try {
-      const { rate, asOf: rateAt } = pickRate(rates, accountCurrency, baseCurrency, asOf);
-      return {
-        ...transaction,
-        amount: nativeAmount.times(rate).toDecimalPlaces(2).toFixed(2),
-        analyticsCurrency: baseCurrency,
-        fxConverted: true,
-        fxRate: rate.toString(),
-        fxRateAt: rateAt.toISOString(),
-        fxMissing: false,
-      };
-    } catch (error) {
+    if (!conversions.has(accountCurrency)) {
+      try {
+        conversions.set(accountCurrency, pickRate(rates, accountCurrency, baseCurrency, asOf));
+      } catch (error) {
+        conversions.set(accountCurrency, { error });
+      }
+    }
+
+    const conversion = conversions.get(accountCurrency);
+    if (conversion.error) {
       return {
         ...transaction,
         analyticsCurrency: baseCurrency,
         fxMissing: true,
-        fxMissingReason: error.message,
+        fxMissingReason: conversion.error.message,
         accountCurrency,
       };
     }
+
+    return {
+      ...transaction,
+      amount: nativeAmount.times(conversion.rate).toDecimalPlaces(2).toFixed(2),
+      analyticsCurrency: baseCurrency,
+      fxConverted: true,
+      fxRate: conversion.rate.toString(),
+      fxRateAt: conversion.asOf.toISOString(),
+      fxMissing: false,
+    };
   });
 }
