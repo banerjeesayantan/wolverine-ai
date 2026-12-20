@@ -45,7 +45,7 @@ export function createPrismaStore(db) {
         if (!existing) throw error;
         if (existing.expiresAt <= now) {
           await db.agentApproval.updateMany({
-            where: { id: existing.id, status: "PENDING", expiresAt: { lte: now } },
+            where: { id: existing.id, userId, status: "PENDING", expiresAt: { lte: now } },
             data: { status: "EXPIRED", decidedAt: now },
           });
           try {
