@@ -9,7 +9,6 @@ ALTER TABLE "accounts"
   ADD COLUMN "currency" TEXT NOT NULL DEFAULT 'USD';
 
 ALTER TABLE "transactions"
-  ADD COLUMN "lastProcessed" TIMESTAMP(3),
   ADD COLUMN "originalCurrency" TEXT,
   ADD COLUMN "originalAmount" DECIMAL(65,30),
   ADD COLUMN "fxRate" DECIMAL(65,30),
