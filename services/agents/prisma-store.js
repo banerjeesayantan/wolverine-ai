@@ -26,13 +26,28 @@ export function createPrismaStore(db) {
         await tx.agentExecution.update({ where: { id }, data: { steps: [...(e?.steps ?? []), step] } });
       }),
 
-    async findPendingApproval(userId, action, payloadKey, now) {
-      const rows = await db.agentApproval.findMany({ where: { userId, action, status: "PENDING", expiresAt: { gt: now } } });
-      return rows.find((r) => stable(r.payload) === payloadKey) ?? null;
-    },
+    findPendingApproval: (userId, action, payloadKey, now) =>
+      db.agentApproval.findFirst({
+        where: { userId, action, payloadKey, status: "PENDING", expiresAt: { gt: now } },
+        orderBy: { createdAt: "asc" },
+      }),
 
-    createApproval: ({ userId, executionId, action, payload, expiresAt }) =>
-      db.agentApproval.create({ data: { userId, executionId, action, payload, expiresAt } }),
+    async createApproval({ userId, executionId, action, payload, payloadKey, expiresAt }) {
+      try {
+        return await db.agentApproval.create({
+          data: { userId, executionId, action, payload, payloadKey, expiresAt },
+        });
+      } catch (error) {
+        // A concurrent run may win the partial unique pending-approval index.
+        if (error?.code !== "P2002") throw error;
+        const existing = await db.agentApproval.findFirst({
+          where: { userId, action, payloadKey, status: "PENDING", expiresAt: { gt: new Date() } },
+          orderBy: { createdAt: "asc" },
+        });
+        if (!existing) throw error;
+        return { ...existing, reused: true };
+      }
+    },
 
     getApproval: (userId, id) => db.agentApproval.findFirst({ where: { id, userId } }),
 
