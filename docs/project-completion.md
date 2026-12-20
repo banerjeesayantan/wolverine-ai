@@ -15,7 +15,7 @@ This is the source of truth for engineering completion. A feature is complete on
 - PR #8 (release-readiness and dedicated service setup): merged on 20 December 2026; merge commit `e465fa3c3ea627617d910c2d43a5b35595a9c0b0`.
 - PR #10 (ledger concurrency, approval lifecycle, Sentry and Next.js runtime hardening): merged on 20 December 2026; merge commit `661dea524678e31b3328d54d08a4e1569b40f888`.
 - PR #11 (agent approval retry/failure settlement): merged on 20 December 2026; merge commit `59b87cf6aef9757686ea05edbf269f4e31039062`.
-- Main CI run [#259](https://github.com/banerjeesayantan/wolverine-ai/actions/runs/50642979232) passed quality and PostgreSQL integration jobs, including lint, unit tests, production build, production dependency audit and migration deployment.
+- Main CI run [#260](https://github.com/banerjeesayantan/wolverine-ai/actions/runs/50642979232) passed quality and PostgreSQL integration jobs, including lint, unit tests, production build, production dependency audit and migration deployment.
 - No real credentials are stored in Git.
 
 ## Dedicated service resources (created 20 December 2026)
@@ -69,7 +69,7 @@ All resources below are in the user's existing personal/main provider accounts, 
 - [x] PR #7 merge commit passed CI run #168, including the strict production dependency audit and PostgreSQL integration tests.
 - [x] PR #10 merged ledger concurrency, Next.js 16 proxy/runtime hardening, and privacy-scrubbed Sentry instrumentation.
 - [x] PR #11 merged agent approval retry/failure lifecycle and atomic execution-step persistence fixes.
-- [x] Main CI run #259 passed lint, unit tests, production build, production dependency audit, Prisma migration deployment and PostgreSQL integration tests.
+- [x] Main CI run #260 passed lint, unit tests, production build, production dependency audit, Prisma migration deployment and PostgreSQL integration tests.
 - [x] Dedicated Wolverine AI Clerk, Sentry, Neon and Vercel resources provisioned without reusing AgentBridge/DeltaFlow resources.
 - [x] Vercel Preview/Development configuration created for the dedicated database, Clerk development public key, Sentry DSN and non-secret app settings.
 - [x] Vercel Preview build configured to apply Prisma migrations before the app build; Production builds skip migrations.
