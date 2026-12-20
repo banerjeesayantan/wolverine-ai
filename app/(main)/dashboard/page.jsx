@@ -23,6 +23,7 @@ export default async function DashboardPage() {
         initialBudget={budgetData?.budget}
         currentExpenses={budgetData?.currentExpenses || 0}
         currency={budgetData?.currency || "USD"}
+        fxMissingCount={budgetData?.fxMissingCount || 0}
       />
 
       {/* Dashboard Overview */}
