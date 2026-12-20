@@ -59,6 +59,7 @@ model Transaction {
   nextRecurringDate DateTime?         // Next date for recurring transaction
   lastProcessed    DateTime?         // Last time this recurring transaction was processed
   status           TransactionStatus  @default(COMPLETED)
+  version          Int                @default(0) // optimistic concurrency token for ledger mutations
   // Cross-border record: set only when the transaction was made in a currency other than the account's.
   // `amount` stays in the account currency so balance math is unchanged.
   originalCurrency String?
