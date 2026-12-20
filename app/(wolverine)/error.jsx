@@ -21,8 +21,8 @@ export default function WolverineError({ error, reset }) {
         This part of Wolverine AI didn’t load.
       </h1>
       <p className="mt-3 max-w-xl text-sm leading-6 text-[#A9B3C2]">
-        Your financial records have not been changed by this page error. Try
-        again; if the problem continues, return to the Command Center.
+        If you were saving a transaction or approving an agent action, check your
+        recent activity before retrying. This helps avoid repeating an action.
       </p>
       {error?.digest && (
         <p className="mt-3 text-xs text-[#7F8A9B]">
