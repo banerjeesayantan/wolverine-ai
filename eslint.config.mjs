@@ -7,6 +7,12 @@ const nextRules = {
 
 export default [
   {
+    files: ["**/*.{js,jsx,mjs}"],
+    languageOptions: {
+      parserOptions: {
+        ecmaFeatures: { jsx: true },
+      },
+    },
     plugins: {
       "@next/next": nextPlugin,
     },
