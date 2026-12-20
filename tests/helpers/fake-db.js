@@ -21,7 +21,7 @@ function matches(row, where = {}) {
 
 function applyData(row, data) {
   for (const [k, v] of Object.entries(data)) {
-    if (v && typeof v === "object" && "increment" in v) row[k] = new D(row[k]).plus(new D(v.increment));
+    if (v && typeof v === "object" && "increment" in v) row[k] = k === "version" ? (row[k] ?? 0) + Number(v.increment) : new D(row[k]).plus(new D(v.increment));
     else if (v !== undefined) row[k] = k === "amount" ? new D(v) : v;
   }
 }
@@ -37,7 +37,7 @@ export function createFakeDb({ accounts = [], transactions = [] } = {}) {
     create: async ({ data }) => {
       if (failOn.value === `${name}.create`) throw new Error("injected failure");
       const row = { id: `gen-${nextId++}`, status: "COMPLETED", ...data };
-      if (name === "transaction") row.amount = new D(row.amount);
+      if (name === "transaction") { row.amount = new D(row.amount); row.version ??= 0; }
       store[name].push(row);
       return clone(row);
     },
@@ -83,4 +83,4 @@ export function createFakeDb({ accounts = [], transactions = [] } = {}) {
 }
 
 export const acct = (id, userId, balance = "1000.00") => ({ id, userId, balance: new D(balance), name: id });
-export const txn = (o) => ({ status: "COMPLETED", isRecurring: false, lastProcessed: null, nextRecurringDate: null, ...o, amount: new D(o.amount) });
+export const txn = (o) => ({ status: "COMPLETED", isRecurring: false, lastProcessed: null, nextRecurringDate: null, version: 0, ...o, amount: new D(o.amount) });
