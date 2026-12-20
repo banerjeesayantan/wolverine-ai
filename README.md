@@ -4,7 +4,7 @@ Financial intelligence and controlled agent operations on top of a personal-fina
 
 Wolverine AI started from the open-source [AI Finance Platform](https://github.com/piyush-eon/ai-finance-platform) by piyush-eon (accounts, transactions, budgets, receipt scanning). This repository keeps that foundation and adds a hardened ledger, deterministic analytics, grounded AI explanations, multi-currency analysis, approval-gated agents, and an audit trail. Check the original repository's license before redistributing.
 
-> Status and verification are stated honestly in [docs/verification-checklist.md](docs/verification-checklist.md). Unit tests run in CI; flows that need a live database, Clerk, Gemini or Resend must be verified in your own environment with that checklist.
+> Status and verification are stated honestly in [docs/verification-checklist.md](docs/verification-checklist.md). Unit tests run in CI; flows that need a live database, Clerk, Gemini/Claude or Resend must be verified in your own environment with that checklist.
 
 ## What it does
 
@@ -41,7 +41,7 @@ Fill `.env` (see `.env.example`; every variable is explained there). Then:
 
 ```
 npx prisma generate
-npx prisma migrate dev --name wolverine_phase2   # DEV database only: creates and applies the migration for the new models
+npx prisma migrate deploy                       # applies the checked-in, reviewed migration history
 npm run dev
 ```
 
@@ -54,7 +54,7 @@ Scripts: `npm run dev`, `npm run build`, `npm run lint`, `npm test`.
 - `npm test`: unit suite, no database needed (money, validation, ledger, audit, recurring jobs, analytics, FX, AI grounding, agents, authorization guard).
 - `npm run test:integration`: needs `DATABASE_URL` pointing at a **throwaway** PostgreSQL database.
   - `postgres-semantics.test.js` checks the SQL behaviour the services depend on (compare-and-set claims, atomic increments, rollback, one-time approvals) directly against Postgres.
-  - `prisma-services.test.js` runs the real services through Prisma; it runs only when `PRISMA_INTEGRATION=1` (set in CI after `prisma generate` and `prisma db push`).
+  - `prisma-services.test.js` runs the real services through Prisma; it runs only when `PRISMA_INTEGRATION=1` (set in CI after `prisma generate` and `prisma migrate deploy`).
 - `npm run lint` covers all source folders.
 - CI (`.github/workflows/ci.yml`) runs lint, unit tests and `next build`, plus a second job with a Postgres 16 service that runs the integration tests.
 
