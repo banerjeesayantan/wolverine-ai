@@ -100,13 +100,13 @@ export function AccountChart({ transactions, currency = "USD" }) {
           <div className="text-center">
             <p className="text-muted-foreground">Total Income</p>
             <p className="text-lg font-bold text-green-500">
-              ${money(totals.income, currency)}
+              {money(totals.income, currency)}
             </p>
           </div>
           <div className="text-center">
             <p className="text-muted-foreground">Total Expenses</p>
             <p className="text-lg font-bold text-red-500">
-              ${money(totals.expense, currency)}
+              {money(totals.expense, currency)}
             </p>
           </div>
           <div className="text-center">
@@ -118,7 +118,7 @@ export function AccountChart({ transactions, currency = "USD" }) {
                   : "text-red-500"
               }`}
             >
-              ${money(totals.income - totals.expense, currency)}
+              {money(totals.income - totals.expense, currency)}
             </p>
           </div>
         </div>
