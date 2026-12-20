@@ -23,9 +23,9 @@ export default function GlobalError({ error, reset }) {
             We couldn’t load the workspace.
           </h1>
           <p className="mt-3 text-sm leading-6 text-[#A9B3C2]">
-            An unexpected application error occurred. Your records are protected;
-            please try again. If the issue continues, contact support with the
-            reference below.
+            An unexpected application error occurred. If you were saving a transaction
+            or approving an agent action, check your recent activity before
+            retrying. If the issue continues, contact support with the reference below.
           </p>
           {error?.digest && (
             <p className="mt-4 text-xs text-[#7F8A9B]">
