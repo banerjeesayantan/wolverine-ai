@@ -8,7 +8,7 @@ import { SUPPORTED_CURRENCIES } from "@/lib/currencies";
 const CODE = /^[A-Z]{3}$/;
 export function assertCurrency(code) {
   if (typeof code !== "string" || !CODE.test(code) || !SUPPORTED_CURRENCIES.includes(code)) {
-    throw new ValidationError(`Unsupported currency code: ${code}`);
+    throw new ValidationError(`Invalid currency code or unsupported currency: ${code}`);
   }
   return code;
 }
