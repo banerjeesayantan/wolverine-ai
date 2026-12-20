@@ -110,7 +110,7 @@ export async function scanReceipt(file) {
     }
     const { buffer, mimeType } = await validateReceiptUpload(file);
 
-    const result = await model.generateImage(RECEIPT_PROMPT, {
+    const result = await model.generateFromImage(RECEIPT_PROMPT, {
       data: buffer.toString("base64"),
       mimeType,
     });
