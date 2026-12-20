@@ -21,7 +21,7 @@ The Wolverine AI migration is additive: existing account currency values are ini
 1. Import the repository; framework preset Next.js; install command `npm install --legacy-peer-deps`.
 2. Add every variable from `.env.example` for Production (and Preview if used).
 3. Clerk: add your production domain in the Clerk dashboard and set the sign-in/up URLs. This app uses no Clerk webhooks (the user row is created on first sign-in).
-4. Inngest: create an app, set `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY`, then sync the app URL `https://<your-domain>/api/inngest`. This registers the cron jobs (recurring transactions, monthly reports, budget alerts, FX refresh, daily budget monitor).
+4. Inngest: create an app, set `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY`, then sync the app URL `https://<your-domain>/api/inngest`. This registers recurring transaction processing, monthly report approval requests, daily budget monitoring, and weekday FX refresh. Monthly report emails and consequential budget changes remain approval-gated; the legacy duplicate budget-email and direct-AI report jobs have been removed.
 5. Arcjet: set `ARCJET_KEY`. Confirm monitoring requests (Inngest) are not blocked by the bot rule.
 6. Resend: verify a sending domain and set `EMAIL_FROM` to an address on it.
 
