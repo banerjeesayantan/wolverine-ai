@@ -1,3 +1,4 @@
+// Validated against the dependency-update candidate in a fix/** CI branch.
 import nextPlugin from "@next/eslint-plugin-next";
 
 const nextRules = {
