@@ -10,7 +10,13 @@ export function createGeminiModel(env = process.env, fetchImpl = globalThis.fetc
   if (!apiKey) return null;
   if (typeof fetchImpl !== "function") throw new Error("Server fetch is unavailable");
 
-  const name = env.GEMINI_MODEL || "gemini-3.8-flash";
+  const configuredModel = (env.GEMINI_MODEL || "").trim();
+  // Gemini 2.5 Flash was retired on December 1, 2026. Migrate old deployment
+  // settings automatically while preserving intentional custom model choices.
+  const retiredModels = new Set(["gemini-2.5-flash", "gemini-2.5-pro"]);
+  const name = !configuredModel || retiredModels.has(configuredModel)
+    ? "gemini-3.8-flash"
+    : configuredModel;
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(name)}:generateContent`;
 
   async function request(parts, { json = false } = {}) {
@@ -23,8 +29,8 @@ export function createGeminiModel(env = process.env, fetchImpl = globalThis.fetc
       body: JSON.stringify({
         contents: [{ role: "user", parts }],
         generationConfig: {
-          temperature: 0.2,
           ...(json ? { responseMimeType: "application/json" } : {}),
+          thinkingConfig: { thinkingLevel: "LOW" },
         },
       }),
       signal: AbortSignal.timeout(30_000),
