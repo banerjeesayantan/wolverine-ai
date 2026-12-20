@@ -1,13 +1,11 @@
 import { signedAmount } from "@/lib/money";
 import { audit } from "./ledger";
-import { calculateNextRecurringDate, isTransactionDue } from "./recurrence";
+import { nextRecurringDateAfter, isTransactionDue } from "./recurrence";
 
 /**
- * Post one occurrence of a recurring transaction. Idempotent and safe to retry:
- * the schedule is advanced with a compare-and-set (`updateMany` keyed on the
- * nextRecurringDate we read). If two workers race or Inngest retries, only one
- * claim succeeds; the other returns without posting. Claim, new transaction and
- * balance change commit together or not at all.
+ * Post one occurrence. A compare-and-set claim makes retries/concurrent workers
+ * safe; all writes commit together. The next date is computed from the original
+ * anchor so delayed jobs do not shift monthly/yearly schedules.
  */
 export async function processRecurringTransaction(db, { transactionId, userId, now = new Date() }) {
   return db.$transaction(async (tx) => {
@@ -16,9 +14,11 @@ export async function processRecurringTransaction(db, { transactionId, userId, n
     });
     if (!template || !isTransactionDue(template, now)) return { status: "skipped" };
 
+    const nextDate = nextRecurringDateAfter(template.date, template.recurringInterval, now);
+    if (!nextDate) return { status: "skipped" };
     const claim = await tx.transaction.updateMany({
       where: { id: template.id, userId, nextRecurringDate: template.nextRecurringDate },
-      data: { lastProcessed: now, nextRecurringDate: calculateNextRecurringDate(now, template.recurringInterval) },
+      data: { lastProcessed: now, nextRecurringDate: nextDate },
     });
     if (claim.count !== 1) return { status: "already-processed" };
 
