@@ -46,4 +46,4 @@ PR [#4](https://github.com/banerjeesayantan/wolverine-ai/pull/4) is the dependen
 - `@react-email/components` 0.0.30 → 1.0.12 and PrismJS 1.29 → 1.30.0.
 - ESLint 8 → 10 and Vitest 5 / Vite 8 updates.
 
-The candidate's clean-install and integration jobs have passed in prior attempts, but lint configuration fixes are still being validated. Do not mark the dependency remediation complete or merge PR #4 until its current head has green lint, unit tests, build, integration and audit results.
+The final dependency candidate was validated on the mirror branch `fix/pr4-validation` with the same package manifest, lockfile, application layout and ESLint rules as PR #4 (the only difference is a comment in the ESLint config). GitHub Actions passed clean install, lint, all 163 unit tests, production build, PostgreSQL integration tests, and `npm audit --omit=dev` reported **0 vulnerabilities**. PR #4 remains open and unmerged; its head is the corresponding dependency branch and should be reviewed before merging.
