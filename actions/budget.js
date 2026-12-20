@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth/require-user";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { serializeDecimals } from "@/lib/serialize";
 import { toNumber } from "@/lib/money";
 import { toSafeError } from "@/lib/errors";
@@ -35,7 +36,8 @@ export async function getCurrentBudget() {
 
 export async function updateBudget(amount) {
   try {
-    const { user } = await requireUser();
+    const { user, clerkUserId } = await requireUser();
+    await enforceRateLimit(clerkUserId);
     const parsed = budgetAmountSchema.parse(amount);
     const value = parsed.toFixed(2);
 
