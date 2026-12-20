@@ -82,7 +82,7 @@ describe("Prisma agent approval deduplication", () => {
 
     expect(result).toBe(replacement);
     expect(db.agentApproval.updateMany).toHaveBeenCalledWith({
-      where: { id: "approval-expired", status: "PENDING", expiresAt: { lte: now } },
+      where: { id: "approval-expired", userId: "user-1", status: "PENDING", expiresAt: { lte: now } },
       data: { status: "EXPIRED", decidedAt: now },
     });
     expect(db.agentApproval.create).toHaveBeenCalledTimes(2);
@@ -111,5 +111,21 @@ describe("Prisma agent approval expiry compare-and-set", () => {
       where: { id: "approval-1", userId: "user-1", status: "PENDING", expiresAt: { lte: at } },
       data: { status: "EXPIRED", decidedAt: at },
     });
+  });
+});
+
+ 
+describe("Prisma agent execution step appends", () => {
+  it("uses one atomic JSONB append so concurrent decisions cannot overwrite steps", async () => {
+    const db = { $executeRaw: vi.fn().mockResolvedValue(1) };
+    const store = createPrismaStore(db);
+    const step = { tool: "update_budget", status: "executed", at: "2026-12-20T12:00:00.000Z" };
+    await store.appendStep("execution-1", step);
+    expect(db.$executeRaw).toHaveBeenCalledTimes(1);
+    const [strings, serializedStep, executionId] = db.$executeRaw.mock.calls[0];
+    expect(strings.join("?")).toContain('UPDATE "agent_executions"');
+    expect(strings.join("?")).toContain('COALESCE("steps", \'[]\'::jsonb) || ?::jsonb');
+    expect(serializedStep).toBe(JSON.stringify(step));
+    expect(executionId).toBe("execution-1");
   });
 });

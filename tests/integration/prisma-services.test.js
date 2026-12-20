@@ -248,6 +248,20 @@ run("agents on a real database", () => {
     expect(await db.agentApproval.count({ where: { userId: u.id, status: "PENDING" } })).toBe(1);
   });
 
+  it("concurrent approval decisions append execution steps without overwriting each other", async () => {
+    const u = await mkUser("agent_steps");
+    const execution = await db.agentExecution.create({
+      data: { userId: u.id, agent: "financial_analyst", input: {} },
+    });
+    const store = createPrismaStore(db);
+    await Promise.all([
+      store.appendStep(execution.id, { tool: "update_budget", status: "executed" }),
+      store.appendStep(execution.id, { tool: "send_report_email", status: "executed" }),
+    ]);
+    const saved = await db.agentExecution.findUnique({ where: { id: execution.id } });
+    expect(saved.steps.map((step) => step.tool).sort()).toEqual(["send_report_email", "update_budget"]);
+  });
+
   it("repo methods are isolated per user", async () => {
     const x = await mkUser("iso_x");
     const y = await mkUser("iso_y");

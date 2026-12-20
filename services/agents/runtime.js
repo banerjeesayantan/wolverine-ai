@@ -102,12 +102,35 @@ export function createRuntime({ store, repo, tools, agents, email = null, model 
     const approval = await store.getApproval(userId, approvalId); // scoped: another user's id looks like "not found"
     if (!approval) throw new NotFoundError("Approval not found");
     if (approval.status !== "PENDING") throw new ValidationError("This request has already been decided");
+    const execution = await store.getExecution(userId, approval.executionId);
+    if (!execution) throw new NotFoundError("Approval not found");
+    if (execution.status !== "AWAITING_APPROVAL") {
+      const at = now();
+      const cancelled = await store.decideApproval(userId, approvalId, "REJECTED", at);
+      if (cancelled) {
+        await store.appendStep(approval.executionId, {
+          tool: approval.action,
+          status: "cancelled",
+          at: at.toISOString(),
+          reason: "parent_execution_not_awaiting_approval",
+        });
+      }
+      throw new ValidationError("This agent run is no longer awaiting approval");
+    }
     if (new Date(approval.expiresAt) <= now()) {
-      await store.decideApproval(userId, approvalId, "EXPIRED", now());
+      await expireApproval(userId, approval);
       throw new ValidationError("This approval request has expired");
     }
     const claimed = await store.decideApproval(userId, approvalId, decision === "APPROVE" ? "APPROVED" : "REJECTED", now());
-    if (!claimed) throw new ValidationError("This request has already been decided");
+    if (!claimed) {
+      // The deadline may pass between the read above and the database CAS.
+      const latest = await store.getApproval(userId, approvalId);
+      if (latest?.status === "PENDING" && new Date(latest.expiresAt) <= now()) {
+        await expireApproval(userId, latest);
+        throw new ValidationError("This approval request has expired");
+      }
+      throw new ValidationError("This request has already been decided");
+    }
 
     const step = { tool: approval.action, at: now().toISOString() };
     if (decision === "REJECT") {
@@ -129,6 +152,19 @@ export function createRuntime({ store, repo, tools, agents, email = null, model 
       await store.updateExecution(approval.executionId, { status: "FAILED", error: safe, finishedAt: now() });
       throw e instanceof AppError ? e : new AppError("Action failed", "ACTION_FAILED", 500);
     }
+  }
+
+  async function expireApproval(userId, approval) {
+    const at = now();
+    const expired = await store.decideApproval(userId, approval.id, "EXPIRED", at);
+    if (!expired) return false;
+    await store.appendStep(approval.executionId, {
+      tool: approval.action,
+      status: "expired",
+      at: at.toISOString(),
+    });
+    await finishIfSettled(userId, approval.executionId);
+    return true;
   }
 
   async function finishIfSettled(userId, executionId) {
