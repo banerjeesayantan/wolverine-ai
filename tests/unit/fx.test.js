@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { convertAmount, pickRate, valuePortfolio, fxGainLoss, compareConversionCost, assertCurrency } from "@/services/fx/convert";
+import { normalizeTransactions } from "@/services/fx/analytics";
 
 const T = (s) => new Date(s);
 const rates = [
@@ -35,6 +36,25 @@ describe("fx conversion", () => {
   });
   it("never uses a rate from the future", () => {
     expect(() => pickRate(rates, "EUR", "USD", T("2026-12-01T00:00:00Z"))).toThrow(/No exchange rate/);
+  });
+});
+
+describe("transaction analytics currency normalization", () => {
+  it("converts account-currency transaction amounts into the reporting currency", () => {
+    const rows = normalizeTransactions([
+      { id: "usd", amount: "10.00", account: { currency: "USD" } },
+      { id: "eur", amount: "100.00", account: { currency: "EUR" } },
+      { id: "inr", amount: "840.00", account: { currency: "INR" } },
+    ], "USD", rates, NOW);
+    expect(rows.map((row) => row.amount)).toEqual(["10.00", "110.00", "10.00"]);
+    expect(rows[1]).toMatchObject({ fxConverted: true, analyticsCurrency: "USD", fxMissing: false });
+  });
+
+  it("marks missing or stale rates so analytics can exclude rather than mix currencies", () => {
+    const rows = normalizeTransactions([
+      { id: "jpy", amount: "1000", account: { currency: "JPY" } },
+    ], "USD", rates, NOW);
+    expect(rows[0]).toMatchObject({ fxMissing: true, accountCurrency: "JPY" });
   });
 });
 
