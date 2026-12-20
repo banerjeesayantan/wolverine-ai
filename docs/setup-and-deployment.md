@@ -33,8 +33,8 @@ The Wolverine AI migrations are additive: existing account currency values are i
 
 The personal Vercel project `wolverine-ai` is already linked to the GitHub repository. Project creation was link-only; no deployment was created.
 
-1. Keep Preview/Development isolated while integration work is in progress. The project uses Node.js 22 and `npm install --legacy-peer-deps`, matching the repository's CI install flags.
-2. The Vercel build command runs `npx prisma migrate deploy` and `PRISMA_INTEGRATION=1 npm run test:integration` only when `VERCEL_ENV=preview`, then runs `npm run build`. This applies the checked-in migration history and runs the real Prisma/PostgreSQL integration suite against the dedicated Preview database. The tests use temporary users and an isolated SQL schema; they clean up after themselves. Production builds skip migrations and integration tests.
+1. Keep Preview/Development isolated while integration work is in progress. The project uses Node.js 22 and `npm install --legacy-peer-deps`, matching the repository's CI install flags. Preview and Development currently use a clean, separate Neon branch named `wolverine-preview-clean`.
+2. The Vercel build command runs `npx prisma migrate deploy` only when `VERCEL_ENV=preview`, then runs `npm run build`. Production builds skip migrations. The real Prisma/PostgreSQL integration suite is verified in GitHub CI against an ephemeral PostgreSQL 16 service; re-run it separately against a clean Neon Preview branch when the compute is sized for the concurrency tests.
 3. Add `CLERK_SECRET_KEY` directly to Vercel Preview/Development. The public Clerk publishable key and URL settings are already present there.
 3. Configure `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY` if selected), `RESEND_API_KEY`, `ARCJET_KEY`, `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` when those provider accounts are ready.
 4. Clerk: add the preview hostname to the Clerk development instance's allowed domains and test sign-in/up. This app uses no Clerk webhooks; the local user row is race-safely upserted on first authenticated request.
