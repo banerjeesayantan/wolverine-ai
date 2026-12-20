@@ -9,6 +9,7 @@ import {
   CardContent,
   CardFooter,
   CardHeader,
+  CardTitle,
 } from "@/components/ui/card";
 import Link from "next/link";
 import { updateDefaultAccount } from "@/actions/account";
@@ -43,50 +44,40 @@ export function AccountCard({ account }) {
   }, [error]);
 
   return (
-    <Card className="group relative transition-shadow hover:shadow-md">
-      <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0 pb-2">
-        <div className="min-w-0">
-          <Link
-            href={`/account/${id}`}
-            className="block truncate text-sm font-medium capitalize hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
+    <Card className="hover:shadow-md transition-shadow group relative">
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+        <Link href={`/account/${id}`} className="min-w-0">
+          <CardTitle className="text-sm font-medium capitalize">
             {name}
-          </Link>
-          <p className="mt-1 text-xs text-muted-foreground">
+          </CardTitle>
+        </Link>
+        <Switch
+          checked={isDefault}
+          onCheckedChange={handleDefaultChange}
+          disabled={updateDefaultLoading || isDefault}
+          aria-label={isDefault ? `${name} is the default account` : `Set ${name} as default account`}
+        />
+      </CardHeader>
+      <Link href={`/account/${id}`} className="block">
+        <CardContent>
+          <div className="text-2xl font-bold">
+            {money(balance, currency)}
+          </div>
+          <p className="text-xs text-muted-foreground">
             {type.charAt(0) + type.slice(1).toLowerCase()} Account
           </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="text-xs text-muted-foreground">
-            {isDefault ? "Default" : "Set default"}
-          </span>
-          <Switch
-            checked={isDefault}
-            onCheckedChange={handleDefaultChange}
-            disabled={updateDefaultLoading || isDefault}
-            aria-label={isDefault ? `${name} is the default account` : `Set ${name} as default account`}
-          />
-        </div>
-      </CardHeader>
-      <CardContent>
-        <Link
-          href={`/account/${id}`}
-          className="block rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          <div className="text-2xl font-bold">{money(balance, currency)}</div>
-          <span className="sr-only">View {name} account details</span>
-        </Link>
-      </CardContent>
-      <CardFooter className="flex justify-between text-sm text-muted-foreground">
-        <div className="flex items-center">
-          <ArrowUpRight className="mr-1 h-4 w-4 text-green-500" />
-          Income
-        </div>
-        <div className="flex items-center">
-          <ArrowDownRight className="mr-1 h-4 w-4 text-red-500" />
-          Expense
-        </div>
-      </CardFooter>
+        </CardContent>
+        <CardFooter className="flex justify-between text-sm text-muted-foreground">
+          <div className="flex items-center">
+            <ArrowUpRight className="mr-1 h-4 w-4 text-green-500" />
+            Income
+          </div>
+          <div className="flex items-center">
+            <ArrowDownRight className="mr-1 h-4 w-4 text-red-500" />
+            Expense
+          </div>
+        </CardFooter>
+      </Link>
     </Card>
   );
 }
