@@ -18,11 +18,14 @@ export function createPrismaStore(db) {
         },
       }),
 
+    // PostgreSQL JSONB concatenation is atomic. A read/modify/write here can
+    // lose one of two approval decisions appended concurrently to the same run.
     appendStep: (id, step) =>
-      db.$transaction(async (tx) => {
-        const e = await tx.agentExecution.findUnique({ where: { id }, select: { steps: true } });
-        await tx.agentExecution.update({ where: { id }, data: { steps: [...(e?.steps ?? []), step] } });
-      }),
+      db.$executeRaw`
+        UPDATE "agent_executions"
+        SET "steps" = COALESCE("steps", '[]'::jsonb) || ${JSON.stringify(step)}::jsonb
+        WHERE "id" = ${id}
+      `,
 
     findPendingApproval: (userId, action, payloadKey, now) =>
       db.agentApproval.findFirst({
@@ -45,7 +48,7 @@ export function createPrismaStore(db) {
         if (!existing) throw error;
         if (existing.expiresAt <= now) {
           await db.agentApproval.updateMany({
-            where: { id: existing.id, status: "PENDING", expiresAt: { lte: now } },
+            where: { id: existing.id, userId, status: "PENDING", expiresAt: { lte: now } },
             data: { status: "EXPIRED", decidedAt: now },
           });
           try {
@@ -67,6 +70,8 @@ export function createPrismaStore(db) {
     },
 
     getApproval: (userId, id) => db.agentApproval.findFirst({ where: { id, userId } }),
+
+    getExecution: (userId, id) => db.agentExecution.findFirst({ where: { id, userId } }),
 
     // Compare-and-set: only a PENDING approval owned by this user can be decided, and only once.
     async decideApproval(userId, id, status, at) {
