@@ -23,6 +23,23 @@ describe("isTransactionDue", () => {
     expect(calculateNextRecurringDate(new Date("2026-12-18"), "WEEKLY").toISOString().slice(0, 10)).toBe("2026-12-25");
     expect(calculateNextRecurringDate(new Date("2026-12-18"), "NOPE")).toBeNull();
   });
+  it("clamps short months without drifting from the original day", () => {
+    const jan30 = new Date("2027-01-30T12:00:00Z");
+    expect(calculateNextRecurringDate(jan30, "MONTHLY", 1).toISOString()).toBe("2027-02-28T12:00:00.000Z");
+    expect(calculateNextRecurringDate(jan30, "MONTHLY", 2).toISOString()).toBe("2027-03-30T12:00:00.000Z");
+  });
+  it("preserves end-of-month and leap-day schedules", () => {
+    const jan31 = new Date("2027-01-31T12:00:00Z");
+    expect(calculateNextRecurringDate(jan31, "MONTHLY", 1).toISOString()).toBe("2027-02-28T12:00:00.000Z");
+    expect(calculateNextRecurringDate(jan31, "MONTHLY", 2).toISOString()).toBe("2027-03-31T12:00:00.000Z");
+    const leapDay = new Date("2024-02-29T12:00:00Z");
+    expect(calculateNextRecurringDate(leapDay, "YEARLY", 1).toISOString()).toBe("2025-02-28T12:00:00.000Z");
+    expect(calculateNextRecurringDate(leapDay, "YEARLY", 4).toISOString()).toBe("2028-02-29T12:00:00.000Z");
+  });
+  it("advances delayed jobs to the next future anchored occurrence", async () => {
+    const { nextRecurringDateAfter } = await import("@/services/transactions/recurrence");
+    expect(nextRecurringDateAfter(new Date("2027-01-30T12:00:00Z"), "MONTHLY", new Date("2027-03-15T12:00:00Z")).toISOString()).toBe("2027-03-30T12:00:00.000Z");
+  });
 });
 
 describe("processRecurringTransaction", () => {
