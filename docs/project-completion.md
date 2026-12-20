@@ -22,7 +22,7 @@ All resources below are in the user's existing personal/main provider accounts, 
 - Clerk: dedicated `Wolverine AI` development application created. Application ID: `app_3Nk2JcNTfjFThX2mdy5rr6coNiu`. The development publishable key is configured in Vercel Preview/Development. The Clerk secret key is not available through the connected account API and still needs to be added directly in Vercel; do not paste it into Git or chat.
 - Sentry: dedicated Next.js project `wolverine-ai` created in the existing `agentbridge-qw` organization; project ID `4512634412204032`. The repository `banerjeesayantan/wolverine-ai` is linked. Its DSN is stored as a sensitive Vercel environment variable for Preview/Development.
 - Neon: dedicated PostgreSQL 18 project `Wolverine AI` created in the existing personal Neon organization, region `aws-ap-southeast-1` (Singapore), project ID `cold-salad-69853996`. A separate `wolverine_ai` database and `wolverine_admin` role were provisioned. Database URLs are stored as sensitive Vercel environment variables for Preview/Development. No production or existing customer data was migrated.
-- Vercel: dedicated project `wolverine-ai` created in the personal team and linked to `banerjeesayantan/wolverine-ai`; project ID `prj_nUY8npDy7DXVNMwnj2TcU7vth4wy`. The project uses Node.js 22 and `npm install --legacy-peer-deps`. Its build command runs Prisma migrations only for Preview deployments, then builds the app. Production builds do not run migrations. Preview deployment from the release-readiness branch is READY at `https://wolverine-ai-git-docs-wolveri-579ea5-banerjeesayantans-projects.vercel.app` (Vercel SSO protection enabled).
+- Vercel: dedicated project `wolverine-ai` created in the personal team and linked to `banerjeesayantan/wolverine-ai`; project ID `prj_nUY8npDy7DXVNMwnj2TcU7vth4wy`. The project uses Node.js 22 and `npm install --legacy-peer-deps`. Its build command runs Prisma migrations and the real Prisma/PostgreSQL integration suite only for Preview deployments, then builds the app. Production builds skip both. Preview deployment from the release-readiness branch is READY at `https://wolverine-ai-git-docs-wolveri-579ea5-banerjeesayantans-projects.vercel.app` (Vercel SSO protection enabled).
 - Vercel Preview/Development environment variables configured: `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `SENTRY_DSN`, Clerk sign-in/up URL settings, `AI_PROVIDER`, `GEMINI_MODEL`, and `EMAIL_FROM`. Vercel stores sensitive values as secrets and does not return them in plaintext. Production variables have not been configured.
 - Still missing: Clerk secret key, Gemini API key, Resend API key and verified sender, Arcjet key, Inngest event/signing keys. The Sentry project and DSN exist, but the `@sentry/nextjs` SDK/instrumentation is not yet integrated into the repository. No external-provider flow is marked verified until exercised end-to-end.
 
@@ -52,7 +52,7 @@ All resources below are in the user's existing personal/main provider accounts, 
 - [x] PR #7 merge commit passed CI run #168, including the strict production dependency audit and PostgreSQL integration tests.
 - [x] Dedicated Wolverine AI Clerk, Sentry, Neon and Vercel resources provisioned without reusing AgentBridge/DeltaFlow resources.
 - [x] Vercel Preview/Development configuration created for the dedicated database, Clerk development public key, Sentry DSN and non-secret app settings.
-- [x] Vercel Preview build configured to apply Prisma migrations before the app build; Production builds skip migrations.
+- [x] Vercel Preview build configured to apply Prisma migrations and run the real integration suite before the app build; Production builds skip both.
 
 ## Remaining financial correctness and security
 
@@ -78,6 +78,7 @@ All resources below are in the user's existing personal/main provider accounts, 
 - [ ] Verify Inngest schedules, retries, idempotency and operational observability in a live environment.
 - [ ] Add the dedicated Clerk secret key to Vercel Preview/Development and verify sign-up, sign-in, sessions and protected routes.
 - [x] Vercel Preview deployment applied all 11 Prisma migrations and completed a successful Next.js production build.
+- [ ] Confirm the real Prisma/PostgreSQL integration suite passes against the dedicated Neon database in the updated Preview build.
 - [ ] Complete browser smoke tests against the Preview deployment.
 - [ ] Integrate the Sentry SDK/instrumentation, then verify a controlled test error and traces from the preview app.
 - [ ] Verify the Vercel Production Branch is `main` before any release.
