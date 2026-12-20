@@ -102,6 +102,21 @@ export function createRuntime({ store, repo, tools, agents, email = null, model 
     const approval = await store.getApproval(userId, approvalId); // scoped: another user's id looks like "not found"
     if (!approval) throw new NotFoundError("Approval not found");
     if (approval.status !== "PENDING") throw new ValidationError("This request has already been decided");
+    const execution = await store.getExecution(userId, approval.executionId);
+    if (!execution) throw new NotFoundError("Approval not found");
+    if (execution.status !== "AWAITING_APPROVAL") {
+      const at = now();
+      const cancelled = await store.decideApproval(userId, approvalId, "REJECTED", at);
+      if (cancelled) {
+        await store.appendStep(approval.executionId, {
+          tool: approval.action,
+          status: "cancelled",
+          at: at.toISOString(),
+          reason: "parent_execution_not_awaiting_approval",
+        });
+      }
+      throw new ValidationError("This agent run is no longer awaiting approval");
+    }
     if (new Date(approval.expiresAt) <= now()) {
       await expireApproval(userId, approval);
       throw new ValidationError("This approval request has expired");
