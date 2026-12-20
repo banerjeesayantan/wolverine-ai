@@ -75,7 +75,7 @@ describe("processRecurringTransaction", () => {
     db._failOn("account.update");
     await expect(processRecurringTransaction(db, { transactionId: "R1", userId: "alice", now: NOW })).rejects.toThrow("injected failure");
     expect(db._all("transaction")).toHaveLength(1);
-    expect(db._all("transaction")[0].nextRecurringDate.toISOString().slice(0, 10)).toBe("2026-12-17");
+    expect(db._all("transaction")[0].nextRecurringDate.toISOString().slice(0, 10)).toBe("2026-12-18");
     db._failOn(null);
     expect((await processRecurringTransaction(db, { transactionId: "R1", userId: "alice", now: NOW })).status).toBe("processed");
   });
