@@ -25,6 +25,7 @@ export default async function AddTransactionPage({ searchParams }) {
         accounts={accounts}
         categories={defaultCategories}
         editMode={!!editId}
+        editId={editId}
         initialData={initialData}
       />
     </div>
