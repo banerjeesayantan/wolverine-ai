@@ -88,3 +88,28 @@ describe("Prisma agent approval deduplication", () => {
     expect(db.agentApproval.create).toHaveBeenCalledTimes(2);
   });
 });
+
+ 
+describe("Prisma agent approval expiry compare-and-set", () => {
+  it("allows approval decisions only while the request is unexpired", async () => {
+    const at = new Date("2026-12-20T12:00:00.000Z");
+    const db = { agentApproval: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) } };
+    const store = createPrismaStore(db);
+    await expect(store.decideApproval("user-1", "approval-1", "APPROVED", at)).resolves.toBe(true);
+    expect(db.agentApproval.updateMany).toHaveBeenCalledWith({
+      where: { id: "approval-1", userId: "user-1", status: "PENDING", expiresAt: { gt: at } },
+      data: { status: "APPROVED", decidedAt: at },
+    });
+  });
+
+  it("marks an approval expired only after its deadline", async () => {
+    const at = new Date("2026-12-20T12:00:00.000Z");
+    const db = { agentApproval: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) } };
+    const store = createPrismaStore(db);
+    await expect(store.decideApproval("user-1", "approval-1", "EXPIRED", at)).resolves.toBe(true);
+    expect(db.agentApproval.updateMany).toHaveBeenCalledWith({
+      where: { id: "approval-1", userId: "user-1", status: "PENDING", expiresAt: { lte: at } },
+      data: { status: "EXPIRED", decidedAt: at },
+    });
+  });
+});

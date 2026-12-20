@@ -55,9 +55,9 @@ const noClerkFallback = async (req) => {
 };
 
 const authMiddleware = clerkConfigured ? clerk : noClerkFallback;
-const middleware = aj ? createMiddleware(aj, authMiddleware) : authMiddleware;
+const proxy = aj ? createMiddleware(aj, authMiddleware) : authMiddleware;
 
-export default middleware;
+export default proxy;
 
 export const config = {
   matcher: [

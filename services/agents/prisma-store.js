@@ -70,7 +70,11 @@ export function createPrismaStore(db) {
 
     // Compare-and-set: only a PENDING approval owned by this user can be decided, and only once.
     async decideApproval(userId, id, status, at) {
-      const r = await db.agentApproval.updateMany({ where: { id, userId, status: "PENDING" }, data: { status, decidedAt: at } });
+      const expiresAt = status === "EXPIRED" ? { lte: at } : { gt: at };
+      const r = await db.agentApproval.updateMany({
+        where: { id, userId, status: "PENDING", expiresAt },
+        data: { status, decidedAt: at },
+      });
       return r.count === 1;
     },
 

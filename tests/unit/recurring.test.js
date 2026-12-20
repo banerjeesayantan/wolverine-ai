@@ -6,7 +6,7 @@ import { isTransactionDue, calculateNextRecurringDate } from "@/services/transac
 const NOW = new Date("2026-12-18T00:00:00Z");
 const template = (o = {}) => txn({
   id: "R1", userId: "alice", accountId: "A1", type: "EXPENSE", amount: "9.99", description: "Netflix",
-  category: "entertainment", isRecurring: true, recurringInterval: "MONTHLY", nextRecurringDate: new Date("2026-12-17T00:00:00Z"), ...o,
+  category: "entertainment", date: new Date("2026-11-18T00:00:00Z"), isRecurring: true, recurringInterval: "MONTHLY", nextRecurringDate: new Date("2026-12-18T00:00:00Z"), ...o,
 });
 const mkdb = (t = template()) => createFakeDb({ accounts: [acct("A1", "alice", "100.00")], transactions: [t] });
 
@@ -22,6 +22,23 @@ describe("isTransactionDue", () => {
   it("computes next dates", () => {
     expect(calculateNextRecurringDate(new Date("2026-12-18"), "WEEKLY").toISOString().slice(0, 10)).toBe("2026-12-25");
     expect(calculateNextRecurringDate(new Date("2026-12-18"), "NOPE")).toBeNull();
+  });
+  it("clamps short months without drifting from the original day", () => {
+    const jan30 = new Date("2027-01-30T12:00:00Z");
+    expect(calculateNextRecurringDate(jan30, "MONTHLY", 1).toISOString()).toBe("2027-02-28T12:00:00.000Z");
+    expect(calculateNextRecurringDate(jan30, "MONTHLY", 2).toISOString()).toBe("2027-03-30T12:00:00.000Z");
+  });
+  it("preserves end-of-month and leap-day schedules", () => {
+    const jan31 = new Date("2027-01-31T12:00:00Z");
+    expect(calculateNextRecurringDate(jan31, "MONTHLY", 1).toISOString()).toBe("2027-02-28T12:00:00.000Z");
+    expect(calculateNextRecurringDate(jan31, "MONTHLY", 2).toISOString()).toBe("2027-03-31T12:00:00.000Z");
+    const leapDay = new Date("2024-02-29T12:00:00Z");
+    expect(calculateNextRecurringDate(leapDay, "YEARLY", 1).toISOString()).toBe("2025-02-28T12:00:00.000Z");
+    expect(calculateNextRecurringDate(leapDay, "YEARLY", 4).toISOString()).toBe("2028-02-29T12:00:00.000Z");
+  });
+  it("advances delayed jobs to the next future anchored occurrence", async () => {
+    const { nextRecurringDateAfter } = await import("@/services/transactions/recurrence");
+    expect(nextRecurringDateAfter(new Date("2027-01-30T12:00:00Z"), "MONTHLY", new Date("2027-03-15T12:00:00Z")).toISOString()).toBe("2027-03-30T12:00:00.000Z");
   });
 });
 
@@ -58,7 +75,7 @@ describe("processRecurringTransaction", () => {
     db._failOn("account.update");
     await expect(processRecurringTransaction(db, { transactionId: "R1", userId: "alice", now: NOW })).rejects.toThrow("injected failure");
     expect(db._all("transaction")).toHaveLength(1);
-    expect(db._all("transaction")[0].nextRecurringDate.toISOString().slice(0, 10)).toBe("2026-12-17");
+    expect(db._all("transaction")[0].nextRecurringDate.toISOString().slice(0, 10)).toBe("2026-12-18");
     db._failOn(null);
     expect((await processRecurringTransaction(db, { transactionId: "R1", userId: "alice", now: NOW })).status).toBe("processed");
   });

@@ -17,10 +17,14 @@ export function createFakeAgentStore() {
     async createApproval(a) { const row = { id: `ap${id++}`, status: "PENDING", ...a }; approvals.set(row.id, row); return clone(row); },
     async getApproval(userId, approvalId) { const a = approvals.get(approvalId); return a && a.userId === userId ? clone(a) : null; },
     // compare-and-set: only a PENDING approval can be decided, and only once
-    async decideApproval(userId, approvalId, status) {
+    async decideApproval(userId, approvalId, status, at = new Date()) {
       const a = approvals.get(approvalId);
       if (!a || a.userId !== userId || a.status !== "PENDING") return false;
-      a.status = status; return true;
+      const expired = new Date(a.expiresAt) <= at;
+      if (status === "EXPIRED" ? !expired : expired) return false;
+      a.status = status;
+      a.decidedAt = at;
+      return true;
     },
     async countPendingApprovals(userId, executionId) {
       return [...approvals.values()].filter((a) => a.userId === userId && a.executionId === executionId && a.status === "PENDING").length;

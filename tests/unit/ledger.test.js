@@ -44,6 +44,18 @@ describe("updateTransactionForUser", () => {
     expect(db._balance("B1").toString()).toBe("9999");
     expect(db._all("transaction")[0].accountId).toBe("A1");
   });
+  it("rejects a stale concurrent edit before changing the balance or audit trail", async () => {
+    const db = seed();
+    db.transaction.updateMany = async (args) => {
+      expect(args.where).toMatchObject({ id: "T1", userId: "alice", version: 0 });
+      return { count: 0 };
+    };
+    await expect(updateTransactionForUser(db, "alice", "T1", input({ amount: "130.00" })))
+      .rejects.toMatchObject({ code: "CONCURRENT_MODIFICATION", status: 409 });
+    expect(db._balance("A1").toString()).toBe("1000");
+    expect(db._all("transaction")[0].amount.toString()).toBe("100");
+    expect(db._all("transactionAudit")).toHaveLength(0);
+  });
   it("cannot edit someone else's transaction", async () => {
     const db = seed();
     await expect(updateTransactionForUser(db, "bob", "T1", input({ accountId: "B1" }))).rejects.toThrow(/Transaction not found/);
@@ -81,6 +93,15 @@ describe("deleteTransactionsForUser", () => {
     expect(db._balance("A1").toString()).toBe("1060.25"); // +100.25 - 40.00
     expect(db._balance("B1").toString()).toBe("50");
     expect(db._all("transaction").map((t) => t.id)).toEqual(["BX"]);
+  });
+  it("aborts if a concurrent request already deleted one of the selected rows", async () => {
+    const db = seed();
+    db.transaction.deleteMany = async () => ({ count: 0 });
+    await expect(deleteTransactionsForUser(db, "alice", ["T1"]))
+      .rejects.toMatchObject({ code: "CONCURRENT_MODIFICATION", status: 409 });
+    expect(db._balance("A1").toString()).toBe("1000");
+    expect(db._all("transaction")).toHaveLength(1);
+    expect(db._all("transactionAudit")).toHaveLength(0);
   });
   it("is a no-op when nothing matches", async () => {
     expect((await deleteTransactionsForUser(seed(), "alice", ["nope"])).deleted).toBe(0);
