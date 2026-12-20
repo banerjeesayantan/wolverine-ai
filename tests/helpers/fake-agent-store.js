@@ -16,6 +16,7 @@ export function createFakeAgentStore() {
     },
     async createApproval(a) { const row = { id: `ap${id++}`, status: "PENDING", ...a }; approvals.set(row.id, row); return clone(row); },
     async getApproval(userId, approvalId) { const a = approvals.get(approvalId); return a && a.userId === userId ? clone(a) : null; },
+    async getExecution(userId, executionId) { const e = executions.get(executionId); return e && e.userId === userId ? clone(e) : null; },
     // compare-and-set: only a PENDING approval can be decided, and only once
     async decideApproval(userId, approvalId, status, at = new Date()) {
       const a = approvals.get(approvalId);
