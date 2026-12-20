@@ -36,6 +36,43 @@ const input = (accountId, o = {}) =>
   transactionInputSchema.parse({ type: "EXPENSE", amount: "10.00", date: new Date(), accountId, category: "food", ...o });
 const balanceOf = async (id) => (await db.account.findUnique({ where: { id } })).balance.toFixed(2);
 
+// Force two service transactions to read the same initial row snapshot before
+// either proceeds, making optimistic-lock race tests deterministic.
+const withFirstReadBarrier = (method) => {
+  let arrivals = 0;
+  let release;
+  const barrier = new Promise((resolve) => { release = resolve; });
+  return {
+    $transaction: (callback, options) => db.$transaction(async (tx) => {
+      const transaction = new Proxy(tx.transaction, {
+        get(target, property) {
+          const member = Reflect.get(target, property);
+          if (property === method) {
+            return async (...args) => {
+              const result = await member.apply(target, args);
+              if (arrivals < 2) {
+                arrivals += 1;
+                if (arrivals === 2) release();
+                await barrier;
+              }
+              return result;
+            };
+          }
+          return typeof member === "function" ? member.bind(target) : member;
+        },
+      });
+      const scoped = new Proxy(tx, {
+        get(target, property) {
+          if (property === "transaction") return transaction;
+          const member = Reflect.get(target, property);
+          return typeof member === "function" ? member.bind(target) : member;
+        },
+      });
+      return callback(scoped);
+    }, options),
+  };
+};
+
 afterAll(async () => {
   if (!enabled) return;
   if (created.length) await db.user.deleteMany({ where: { id: { in: created } } }); // cascades to everything they own
@@ -71,9 +108,10 @@ run("ledger on a real database", () => {
     const u = await mkUser("edit_race");
     const a = await mkAccount(u.id);
     const t = await createTransactionForUser(db, u.id, input(a.id, { amount: "100.00" }));
+    const raceDb = withFirstReadBarrier("findFirst");
     const results = await Promise.allSettled([
-      updateTransactionForUser(db, u.id, t.id, input(a.id, { amount: "200.00" })),
-      updateTransactionForUser(db, u.id, t.id, input(a.id, { amount: "300.00" })),
+      updateTransactionForUser(raceDb, u.id, t.id, input(a.id, { amount: "200.00" })),
+      updateTransactionForUser(raceDb, u.id, t.id, input(a.id, { amount: "300.00" })),
     ]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
@@ -86,9 +124,10 @@ run("ledger on a real database", () => {
     const u = await mkUser("delete_race");
     const a = await mkAccount(u.id);
     const t = await createTransactionForUser(db, u.id, input(a.id, { amount: "100.00" }));
+    const raceDb = withFirstReadBarrier("findMany");
     const results = await Promise.allSettled([
-      deleteTransactionsForUser(db, u.id, [t.id]),
-      deleteTransactionsForUser(db, u.id, [t.id]),
+      deleteTransactionsForUser(raceDb, u.id, [t.id]),
+      deleteTransactionsForUser(raceDb, u.id, [t.id]),
     ]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
