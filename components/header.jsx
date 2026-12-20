@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { Show, SignInButton, UserButton } from "@clerk/nextjs";
 import { checkUser } from "@/lib/checkUser";
 import { Logo } from "@/components/wolverine/logo";
@@ -32,11 +33,13 @@ const Header = async () => {
             <Logo />
           </Link>
 
+          <Suspense fallback={null}>
           <Show when="signed-in">
             <div className="hidden flex-1 md:block">
               <WolverineNav />
             </div>
           </Show>
+        </Suspense>
 
           <div className="flex items-center gap-3">
             <Show when="signed-in">
