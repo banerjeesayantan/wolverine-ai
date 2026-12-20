@@ -15,7 +15,7 @@ export default async function CommandCenterPage() {
 
   return (
     <>
-      <PageHeader title="Command Center" subtitle={`Your position for ${d.month}, calculated from your recorded transactions.`}>
+      <PageHeader title="Company overview" subtitle={`Budget performance and financial activity for ${d.month}. A live view of your recorded ledger data.`} eyebrow="CORPORATE FINANCE">
         <RunAgentButton agent="financial_analyst" label="Generate AI briefing" />
       </PageHeader>
 
@@ -35,23 +35,24 @@ export default async function CommandCenterPage() {
         </Empty>
       ) : (
         <>
-          <div className="flex flex-wrap gap-x-12 gap-y-5">
-            <div>
-              <div className="text-xs text-[#8A96A8]">Net this month</div>
-              <div className={`mt-1 text-4xl font-semibold tabular-nums ${signClass(d.summary.net)}`}>{money(d.summary.net, cur)}</div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <div className="rounded-2xl border border-amber-400/20 bg-gradient-to-br from-amber-400/[0.12] to-[#111925] p-4 sm:p-5">
+              <div className="text-xs font-medium text-amber-200/70">Net position · this month</div>
+              <div className={`mt-2 truncate text-2xl font-semibold tracking-tight tabular-nums ${signClass(d.summary.net)}`}>{money(d.summary.net, cur)}</div>
+              <div className="mt-1 text-[11px] text-slate-500">Income less recorded expenses</div>
             </div>
-            <Figure label="Income" value={money(d.summary.income, cur)} />
-            <Figure label="Expenses" value={money(d.summary.expense, cur)} />
+            <Figure label="Income received" value={money(d.summary.income, cur)} />
+            <Figure label="Spend to date" value={money(d.summary.expense, cur)} />
             <Figure label="Savings rate" value={pct(d.summary.savingsRate)} />
-            <Figure label={`Total across accounts (${cur})`} value={money(d.portfolio.total, cur)} note={d.portfolio.missing.length ? `${d.portfolio.missing.length} currency without a rate is excluded` : undefined} />
+            <Figure label={`Cash across accounts (${cur})`} value={money(d.portfolio.total, cur)} note={d.portfolio.missing.length ? `${d.portfolio.missing.length} currency without a rate is excluded` : undefined} />
           </div>
 
-          <Section title="Cash flow, last six months" className="mt-8">
+          <Section title="Cash flow trend" className="mt-8">
             <CashFlowChart series={d.series} currency={cur} />
           </Section>
 
           <div className="mt-8 grid gap-8 lg:grid-cols-2">
-            <Section title="Spending by category" aside={d.month}>
+            <Section title="Spend by category" aside={d.month}>
               {d.summary.byCategory.length === 0 ? <Empty>No expenses recorded this month.</Empty> : (
                 <ul className="space-y-3">
                   {d.summary.byCategory.slice(0, 7).map((c) => (
@@ -64,7 +65,7 @@ export default async function CommandCenterPage() {
               )}
             </Section>
 
-            <Section title="Monthly budget">
+            <Section title="Monthly budget control">
               {!d.budget ? (
                 <Empty action={<Link href="/dashboard" className="text-gold hover:underline">Set a budget in Financial Operations</Link>}>No budget set.</Empty>
               ) : (
@@ -80,7 +81,7 @@ export default async function CommandCenterPage() {
           </div>
 
           <div className="mt-8 grid gap-8 lg:grid-cols-2">
-            <Section title="Alerts and unusual spending" aside={<Link href="/risk" className="text-gold hover:underline">All alerts</Link>}>
+            <Section title="Exceptions & controls" aside={<Link href="/risk" className="text-gold hover:underline">All alerts</Link>}>
               {d.openAlerts.length === 0 && d.anomalies.length === 0 ? <Empty>Nothing needs attention.</Empty> : (
                 <ul className="space-y-3 text-sm">
                   {d.openAlerts.map((a) => (
@@ -93,7 +94,7 @@ export default async function CommandCenterPage() {
               )}
             </Section>
 
-            <Section title="Cash-flow forecast">
+            <Section title="Cash-flow outlook">
               {!d.forecast.sufficientData ? <Empty>{d.forecast.reason}. Keep recording transactions and a forecast will appear.</Empty> : (
                 <>
                   <table className={tableCls}>
@@ -110,7 +111,7 @@ export default async function CommandCenterPage() {
         </>
       )}
 
-      <Section title="AI briefing" className="mt-8" aside={d.insight ? `${d.insight.period} · ${d.insight.model ? "written by AI from verified figures" : "built from verified figures without AI"}` : undefined}>
+      <Section title="AI finance briefing" className="mt-8" aside={d.insight ? `${d.insight.period} · ${d.insight.model ? "written by AI from verified figures" : "built from verified figures without AI"}` : undefined}>
         {!n ? <Empty>No briefing yet. Generate one and it will explain your verified figures in plain language.</Empty> : (
           <div className="max-w-3xl">
             <h3 className="text-base font-semibold text-[#EDEFF3]">{n.headline}</h3>
@@ -124,7 +125,7 @@ export default async function CommandCenterPage() {
         )}
       </Section>
 
-      <Section title="Recent activity" className="mt-8" aside={<Link href="/dashboard" className="text-gold hover:underline">Open Financial Operations</Link>}>
+      <Section title="Recent ledger activity" className="mt-8" aside={<Link href="/dashboard" className="text-gold hover:underline">Open Financial Operations</Link>}>
         {d.recent.length === 0 ? <Empty>No transactions yet.</Empty> : (
           <div className="overflow-x-auto">
             <table className={tableCls}>
