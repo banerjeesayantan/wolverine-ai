@@ -16,7 +16,7 @@ export default function RootLayout({ children }) {
         <head>
           <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
         </head>
-        <body className={`${plex.className}`}>
+        <body>
           <Header />
           <main className="min-h-screen">{children}</main>
           <Toaster richColors />
