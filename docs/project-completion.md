@@ -1,6 +1,6 @@
 # Wolverine AI — Completion Tracker
 
-This is the source of truth for engineering completion. A feature is complete only when its implementation and the relevant tests pass. A green CI run does not prove live-provider or production-database readiness.
+This is the source of truth for engineering completion. A feature is complete only when its implementation and relevant automated checks pass. A green CI run does not prove live-provider or production-database readiness.
 
 ## Repository baseline
 
@@ -8,83 +8,89 @@ This is the source of truth for engineering completion. A feature is complete on
 - Default branch: `main`
 - PR #4 (dependency and production-audit update): merged.
 - PR #6 (platform reliability, migrations, provider abstraction and Inngest consolidation): merged.
-- There are currently no open pull requests on the default branch.
-- Current code-hardening work is isolated on `fix/wolverine-production-hardening`; it must pass CI and review before merge.
+- PR #7 (financial correctness, auth/rate-limit hardening, currency-aware UI and production safeguards): merged on 20 December 2026.
+- PR #7 merge commit: `c1261535f4c4656a4c6f53c1f979339acfca0160`.
+- CI run [#168](https://github.com/banerjeesayantan/wolverine-ai/actions/runs/50636514847) passed lint, unit tests, production build, strict production dependency audit, PostgreSQL 16 migration deployment and integration tests.
 - Main uses Next.js 16.4.5, ESLint 10 and the checked-in Prisma migration history.
-- Real credentials must never be committed to Git.
+- PR #8 contains documentation-only release-readiness updates; its CI run #171 passed. It remains open.
+- No real credentials are stored in Git.
 
-## Connected service inventory (checked 20 December 2026)
+## Dedicated service resources (created 20 December 2026)
 
-The connected accounts do not yet contain Wolverine-specific resources:
+All resources below are in the user's existing personal/main provider accounts, with separate Wolverine AI project identities. AgentBridge and DeltaFlow resources were not reused or modified.
 
-- Clerk: connected workspace has other development applications; no Wolverine AI application.
-- Sentry: connected organization `agentbridge-qw` currently has an AgentBridge project; no Wolverine AI project.
-- Vercel: no Wolverine AI deployment project is present in the connected account.
-- Neon: connected projects include DeltaFlow and appforge; no Wolverine AI database.
-- Do not reuse AgentBridge or DeltaFlow credentials, databases, deployments or Sentry project settings for Wolverine AI.
+- Clerk: dedicated `Wolverine AI` development application created. Application ID: `app_3Nk2JcNTfjFThX2mdy5rr6coNiu`. The development publishable key is configured in Vercel Preview/Development. The Clerk secret key is not available through the connected account API and still needs to be added directly in Vercel; do not paste it into Git or chat.
+- Sentry: dedicated Next.js project `wolverine-ai` created in the existing `agentbridge-qw` organization; project ID `4512634412204032`. The repository `banerjeesayantan/wolverine-ai` is linked. Its DSN is stored as a sensitive Vercel environment variable for Preview/Development.
+- Neon: dedicated PostgreSQL 18 project `Wolverine AI` created in the existing personal Neon organization, region `aws-ap-southeast-1` (Singapore), project ID `cold-salad-69853996`. A separate `wolverine_ai` database and `wolverine_admin` role were provisioned. Database URLs are stored as sensitive Vercel environment variables for Preview/Development. No production or existing customer data was migrated.
+- Vercel: dedicated project `wolverine-ai` created in the personal team and linked to `banerjeesayantan/wolverine-ai`; project ID `prj_nUY8npDy7DXVNMwnj2TcU7vth4wy`. The project uses Node.js 22 and `npm install --legacy-peer-deps`. Its build command runs Prisma migrations and the real Prisma/PostgreSQL integration suite only for Preview deployments, then builds the app. Production builds skip both. Preview deployment from the release-readiness branch is READY at `https://wolverine-ai-git-docs-wolveri-579ea5-banerjeesayantans-projects.vercel.app` (Vercel SSO protection enabled).
+- Vercel Preview/Development environment variables configured: `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `SENTRY_DSN`, Clerk sign-in/up URL settings, `AI_PROVIDER`, `GEMINI_MODEL`, and `EMAIL_FROM`. Vercel stores sensitive values as secrets and does not return them in plaintext. Production variables have not been configured.
+- Still missing: Clerk secret key, Gemini API key, Resend API key and verified sender, Arcjet key, Inngest event/signing keys. The Sentry project and DSN exist, but the `@sentry/nextjs` SDK/instrumentation is not yet integrated into the repository. No external-provider flow is marked verified until exercised end-to-end.
 
-These services must be provisioned specifically for Wolverine AI before live integration verification.
+## Implemented and verified on main
 
-## Implemented and merged platform work
-
-- [x] Dependency update PR #4 merged.
+- [x] Dependency update PR #4 merged; production dependency audit is a required CI check.
 - [x] Platform reliability PR #6 merged.
-- [x] Prisma migration deployment is used in CI instead of `prisma db push`.
-- [x] CI runs PostgreSQL 16 integration tests against checked-in migrations.
-- [x] Gemini remains the default AI provider; optional Anthropic adapter is available.
+- [x] CI applies checked-in Prisma migrations with `prisma migrate deploy`, not `prisma db push`.
+- [x] PostgreSQL 16 integration tests run against the migration history.
+- [x] Gemini is the default AI provider; an optional Anthropic adapter is available.
 - [x] Consequential agent actions require explicit, user-scoped approval.
 - [x] Pending approval creation is protected against concurrent duplicates.
-- [x] Monthly reporting and budget monitoring use the consolidated Inngest workflows.
-- [x] No production credentials are stored in the repository.
-
-## Current hardening branch — awaiting CI
-
-- [ ] Align Clerk provider, header and route protection checks; provision local user rows with race-safe upsert on first sign-in.
-- [ ] Make Arcjet initialization safe without development credentials and fail closed for protected writes in production when rate limiting is missing.
-- [ ] Normalize cross-currency transaction analytics into the user's reporting currency using fresh stored reference rates. Unconvertible transactions must be excluded from aggregates and disclosed; ledger values must remain unchanged.
-- [ ] Persist the budget's currency and convert the budget amount safely when the user changes reporting currency.
-- [ ] Format account balances, transaction lists, charts and budgets using their actual currency.
-- [ ] Fix receipt scanning so provider errors are never presented as successful scans.
-- [ ] Await Next.js 16 route and search parameters; remove unnecessary client search-param dependencies.
-- [ ] Enforce a single default account per user with a partial unique index and PostgreSQL integration coverage.
-- [ ] Keep integration-health metrics scoped to the signed-in user.
-- [ ] Require a verified sender for production email and avoid logging raw provider exceptions.
-- [ ] Make production dependency-audit failures fail CI instead of being swallowed.
-- [ ] Verify the branch's lint, unit tests, production build, PostgreSQL migrations/integration tests and dependency audit.
+- [x] Monthly reporting and budget monitoring use consolidated Inngest workflows.
+- [x] First-sign-in Clerk user creation uses race-safe upsert and does not depend on header render ordering.
+- [x] Clerk provider, header and sign-in/up routes require both publishable and secret keys.
+- [x] Arcjet initialization is safe without a development key; protected financial mutations fail closed in production if rate limiting is missing.
+- [x] Account, budget, alert, FX and transaction mutations are rate-limited.
+- [x] Transaction analytics normalize account-currency values into the reporting currency using fresh stored reference rates. Missing-rate transactions are excluded and disclosed; ledger amounts are unchanged.
+- [x] Budget currency is persisted and the budget amount is converted when reporting currency changes.
+- [x] Account balances, transaction lists, charts and budget values use the correct currency.
+- [x] A PostgreSQL partial unique index enforces one default account per user.
+- [x] Receipt scan failures cannot be presented as successful scans.
+- [x] Next.js route/search parameters are awaited; transaction edit state is passed from the server page.
+- [x] Integration-health failure counts are scoped to the signed-in user.
+- [x] Production email requires a configured sender; raw provider exceptions are not logged or returned.
+- [x] The inherited Welth landing page, fabricated usage claims and testimonials were removed.
+- [x] PR #7 merge commit passed CI run #168, including the strict production dependency audit and PostgreSQL integration tests.
+- [x] Dedicated Wolverine AI Clerk, Sentry, Neon and Vercel resources provisioned without reusing AgentBridge/DeltaFlow resources.
+- [x] Vercel Preview/Development configuration created for the dedicated database, Clerk development public key, Sentry DSN and non-secret app settings.
+- [x] Vercel Preview build configured to apply Prisma migrations before the app build; Production builds skip migrations.
 
 ## Remaining financial correctness and security
 
-- [ ] Verify every account, transaction, budget, receipt and insight operation enforces ownership.
+- [x] Applied all 11 checked-in Prisma migrations to the dedicated Wolverine AI Neon Preview database. Verified 10 application tables, the critical partial unique indexes, and zero user/financial rows.
+- [ ] Verify upgrade from the previous production schema without deleting existing user data.
+- [ ] Verify all account, transaction, budget, receipt and insight operations enforce ownership, including two-user end-to-end tests.
 - [ ] Verify all balance mutations are atomic and Decimal-safe under concurrent updates.
-- [ ] Verify transaction create/update/delete audit history and recurring transaction idempotency.
-- [ ] Verify currency conversion direction, rate freshness, missing-rate behaviour and reporting-currency changes.
-- [ ] Verify date boundaries and reporting periods across UTC and the user's local timezone.
-- [ ] Add two-user end-to-end tests for data isolation and forbidden resource access.
+- [ ] Verify transaction create/update/delete audit history and recurring transaction idempotency with realistic concurrent workloads.
+- [ ] Verify currency conversion direction, rate freshness, missing-rate behaviour and reporting-currency changes against live provider data.
+- [ ] Verify date boundaries and reporting periods across UTC and user-local timezones.
 - [ ] Verify approval decisions are compare-and-set, expired/rejected approvals cannot execute, and approved side effects are idempotent.
 - [ ] Verify every consequential tool remains allow-listed, schema-validated and approval-gated.
 - [ ] Persist model/provider and token usage where returned without storing unnecessary personal prompts.
 
 ## Remaining product and operational verification
 
-- [ ] Verify all navigation routes and empty, loading and error states.
+- [ ] Verify all navigation routes and empty, loading and error states in a real browser.
 - [ ] Verify dashboard, accounts, transactions, budgets, receipt scanning, Command Center, Intelligence, Agents, Risk, FX and Settings.
 - [ ] Verify responsive layouts, keyboard navigation and accessibility.
 - [ ] Verify user-visible errors never expose internal exceptions or provider payloads.
 - [ ] Add end-to-end smoke tests for primary financial and agent workflows.
 - [ ] Verify monthly reports and budget alerts use the same financial definitions as the dashboard.
 - [ ] Verify Inngest schedules, retries, idempotency and operational observability in a live environment.
-- [ ] Integrate and verify a dedicated Wolverine AI Sentry project.
-- [ ] Provision a dedicated Wolverine AI Clerk application and test sign-up, sign-in, sessions and protected routes.
-- [ ] Provision a dedicated PostgreSQL/Neon database and test an upgrade from the previous schema without losing existing data.
-- [ ] Provision a dedicated Vercel project and configure only Wolverine-specific environment variables.
-- [ ] Configure Gemini/Claude, Resend, Arcjet and Inngest using real credentials stored only in their provider dashboards.
+- [ ] Add the dedicated Clerk secret key to Vercel Preview/Development and verify sign-up, sign-in, sessions and protected routes.
+- [x] Vercel Preview deployment applied all 11 Prisma migrations and completed a successful Next.js production build.
+- [ ] Re-run the Prisma/PostgreSQL integration suite on the clean Preview branch with a suitably sized compute. The first live Preview test run was canceled after it stalled; the migration and Next.js build had completed successfully. Do not count that attempt as a passing test.
+- [ ] Complete browser smoke tests against the Preview deployment.
+- [ ] Integrate the Sentry SDK/instrumentation, then verify a controlled test error and traces from the preview app.
+- [ ] Verify the Vercel Production Branch is `main` before any release.
+- [ ] Configure Gemini/Claude, Resend, Arcjet and Inngest using real credentials stored only in provider dashboards.
 - [ ] Run production migrations against a backed-up staging database; verify rollback and recovery procedures.
-- [ ] Complete browser/mobile QA and production release checklist.
+- [ ] Complete browser/mobile QA and the production release checklist.
+- [ ] Configure production environment variables and deploy only after explicit release approval.
 
 ## Release rules
 
 - A checkbox is checked only after the relevant implementation and verification are complete.
 - CI green is necessary but not sufficient for live-service verification.
 - Never run destructive database operations against production.
-- Do not reuse credentials or resources belonging to another project.
-- Do not merge or deploy without the repository owner's explicit approval.
+- Never reuse credentials or resources belonging to another project.
+- Do not deploy to production without the repository owner's explicit approval.
