@@ -85,8 +85,12 @@ describe("budget monitor (detect -> investigate -> analyse -> recommend -> appro
     const { runtime, repo, store } = setup({ txs: overBudget });
     await runtime.runAgent("alice", "budget_monitor", {});
     [...store._approvals.values()][0].expiresAt = new Date("2026-12-01T00:00:00Z");
-    await expect(runtime.decideApproval("alice", [...store._approvals.keys()][0], "APPROVE")).rejects.toThrow(/expired/);
+    const id = [...store._approvals.keys()][0];
+    await expect(runtime.decideApproval("alice", id, "APPROVE")).rejects.toThrow(/expired/);
     expect(repo.updateBudget).not.toHaveBeenCalled();
+    const execution = [...store._executions.values()][0];
+    expect(execution.status).toBe("SUCCEEDED");
+    expect(execution.steps.some((step) => step.status === "expired")).toBe(true);
   });
   it("re-running (e.g. the daily schedule) does not duplicate alerts or open approvals", async () => {
     const { runtime, store, alerts } = setup({ txs: overBudget });
