@@ -3,9 +3,9 @@
 Automated results (run in CI and locally with `npm test`, `npm run lint`):
 unit tests for money, validation, ledger + audit, recurring jobs, analytics, FX, FX provider parsing, AI grounding, agents, and a static authorization guard.
 
-Database-level behaviour (compare-and-set claim, atomic NUMERIC increments, rollback, one-time approval) was executed against PostgreSQL 16 by the author (`tests/integration/postgres-semantics.test.js`, 7 tests). The Prisma-level integration tests (`prisma-services.test.js`, 7 tests) were **not** executed by the author; check that the CI `integration` job is green.
+Database-level behaviour and Prisma-backed service tests are executed in GitHub Actions against PostgreSQL 16. The CI integration job applies the checked-in migration history with `prisma migrate deploy`, then runs `tests/integration/` including concurrent ledger, recurring-transaction, approval and user-isolation checks.
 
-The items below need a live environment (database, Clerk, Gemini, Resend, Inngest) and have **not** been executed by the author. Tick them off after `prisma migrate dev` and `npm run dev`.
+The items below need live external accounts and have **not** been verified in production. Tick them off only after configuring the relevant credentials, running `prisma migrate deploy` against a backed-up staging database, and testing the app with `npm run dev`.
 
 ## Ledger and isolation
 - [ ] Create two users. User A creates an account and transactions; user B cannot see or open them (including via `/account/<A's id>`).
@@ -22,9 +22,13 @@ The items below need a live environment (database, Clerk, Gemini, Resend, Innges
 - [ ] Portfolio total equals balance × rate; rate date is shown; an account with no rate is listed as excluded.
 
 ## AI and agents
-- [ ] With `GEMINI_API_KEY` set, "Generate AI briefing" stores a briefing; confirm the model name in `GEMINI_MODEL` is valid. Without the key, a template briefing is stored.
+- [ ] With `AI_PROVIDER=gemini` and `GEMINI_API_KEY` set, "Generate AI briefing" stores a grounded briefing.
+- [ ] With `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` set, Claude produces a grounded briefing; invalid, fabricated or unavailable model responses fall back to the deterministic narrative.
+- [ ] Without a configured provider key, a deterministic briefing is stored.
 - [ ] Set a small budget, add expenses past it, run Budget Monitor: an alert appears and an approval request "Set your monthly budget to …" is waiting; the budget has **not** changed. Approve it: the budget changes once. Run the agent again: no duplicate alert or approval.
 - [ ] Financial Reporter: approving sends one email to your own address.
+- [ ] Inngest monthly report cron creates approval requests only; no report email is sent until the user approves.
+- [ ] Inngest daily budget monitor is the only budget-risk cron; verify duplicate runs do not duplicate alerts or approvals.
 
 ## Interface
 - [ ] Every nav item opens; mobile width (375px) scrolls the nav horizontally with no page-level horizontal scroll.
