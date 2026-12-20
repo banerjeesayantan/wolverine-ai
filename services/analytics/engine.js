@@ -8,7 +8,7 @@ export const monthKey = (date) => {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 };
 const inMonth = (t, key) => monthKey(t.date) === key;
-const completed = (txs) => txs.filter((t) => !t.status || t.status === "COMPLETED");
+const completed = (txs) => txs.filter((t) => (!t.status || t.status === "COMPLETED") && !t.fxMissing);
 
 export function monthlySummary(transactions, month) {
   let income = new D(0), expense = new D(0);
