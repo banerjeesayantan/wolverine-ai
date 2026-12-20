@@ -53,6 +53,6 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci --legacy-peer-deps
       - run: npx prisma generate
-      # Throwaway CI database only: builds the schema directly from schema.prisma.
-      - run: npx prisma db push --skip-generate --accept-data-loss
+      # Validate the checked-in migration history against a clean PostgreSQL instance.
+      - run: npx prisma migrate deploy
       - run: npm run test:integration
