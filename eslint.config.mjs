@@ -1,4 +1,4 @@
-// Validated against the dependency-update candidate in a fix/** CI branch.
+// Flat ESLint config for Next.js and JSX sources.
 import nextPlugin from "@next/eslint-plugin-next";
 
 const nextRules = {
