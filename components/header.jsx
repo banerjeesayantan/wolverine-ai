@@ -1,12 +1,15 @@
-import React from "react";
 import Link from "next/link";
 import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/nextjs";
 import { checkUser } from "@/lib/checkUser";
 import { Logo } from "@/components/wolverine/logo";
 import WolverineNav from "@/components/wolverine/nav";
 
+const clerkConfigured = Boolean(
+  process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY
+);
+
 const Header = async () => {
-  if (!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) {
+  if (!clerkConfigured) {
     return (
       <header className="fixed top-0 z-50 w-full border-b border-ink-600 bg-ink-900/95 backdrop-blur">
         <div className="container mx-auto flex h-14 items-center justify-between px-4">

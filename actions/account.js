@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth/require-user";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { serializeDecimals } from "@/lib/serialize";
 import { NotFoundError, toSafeError } from "@/lib/errors";
 import { idSchema, parseIdList } from "@/lib/validation/finance";
@@ -28,7 +29,8 @@ export async function getAccountWithTransactions(accountId) {
 
 export async function bulkDeleteTransactions(transactionIds) {
   try {
-    const { user } = await requireUser();
+    const { user, clerkUserId } = await requireUser();
+    await enforceRateLimit(clerkUserId);
     const ids = parseIdList(transactionIds);
 
     // Ownership filter, Decimal-safe balance reversal and delete all happen in one DB transaction.
@@ -44,7 +46,8 @@ export async function bulkDeleteTransactions(transactionIds) {
 
 export async function updateDefaultAccount(accountId) {
   try {
-    const { user } = await requireUser();
+    const { user, clerkUserId } = await requireUser();
+    await enforceRateLimit(clerkUserId);
     const id = idSchema.parse(accountId);
 
     // One transaction: verify ownership BEFORE clearing the old default, so a bad id

@@ -104,6 +104,9 @@ export async function scanReceipt(file) {
   try {
     const { clerkUserId } = await requireUser();
     await enforceRateLimit(clerkUserId, receiptLimiter);
+    if (!process.env.GEMINI_API_KEY) {
+      return { success: false, error: "Receipt scanning is not configured in this environment." };
+    }
     const { buffer, mimeType } = await validateReceiptUpload(file);
 
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);

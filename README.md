@@ -13,7 +13,7 @@ Wolverine AI started from the open-source [AI Finance Platform](https://github.c
 | Command Center | Net position, income/expenses, savings rate, cash-flow chart, category breakdown, budget status, alerts, forecast, AI briefing, recent activity. All figures are computed from your records. |
 | Financial Operations | Accounts (with currency), transactions, budgets, receipt scanning, recurring transactions (the original app screens). |
 | AI Intelligence | Anomaly detection, explainable forecast, saved AI briefings (Gemini by default; Claude can be selected with `AI_PROVIDER=anthropic`). |
-| Cross-Border & FX | Per-account currency, stored ECB reference rates, as-of rate selection, portfolio valuation, exposure, unrealised FX gain/loss and conversion-cost functions. Analysis only; no money is moved. |
+| Cross-Border & FX | Per-account currency, stored ECB reference rates, portfolio valuation and exposure. Transaction analytics convert into the reporting currency using the latest fresh stored rate; transactions without a rate are excluded and disclosed. Ledger values never change. |
 | Agent Operations | Financial Analyst, Budget Monitor, Financial Reporter. Tool allow-lists, schema-validated inputs, approval for consequential actions, step log, retries, token tracking. |
 | Risk & Audit | Risk alerts, atomic transaction audit trail, integration configuration status. |
 
@@ -67,5 +67,6 @@ See [docs/setup-and-deployment.md](docs/setup-and-deployment.md) (Vercel, Innges
 - Unit tests use an in-memory stand-in for Prisma. The database behaviours they assume are separately verified against real PostgreSQL 16 by `postgres-semantics.test.js`; the Prisma-level integration tests are first exercised by the CI integration job.
 - The Financial Operations screens (dashboard, account, transaction form) keep their original light styling.
 - Charts on the original dashboard still do display arithmetic in JavaScript numbers; the new Command Center uses exact server-side values.
-- The FX rate provider response format and the default Gemini model name were not verified against the live services; both are isolated behind one small module each.
+- Cross-currency transaction analytics use the latest stored reference rate, not the historical rate on the transaction date. Transactions without a fresh rate are excluded from aggregates and explicitly disclosed.
+- The FX rate provider response format and the default Gemini model name still require live-service verification; both are isolated behind one small module each.
 - No real banking, payments, trading or money transfer exists, by design.

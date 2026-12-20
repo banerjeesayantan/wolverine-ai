@@ -42,6 +42,21 @@ afterAll(async () => {
   await db.$disconnect();
 });
 
+run("account invariants on a real database", () => {
+  it("enforces at most one default account per user", async () => {
+    const user = await mkUser("defaults");
+    const first = await mkAccount(user.id);
+    const second = await mkAccount(user.id, "500.00");
+
+    await db.account.update({ where: { id: first.id }, data: { isDefault: true } });
+    await expect(
+      db.account.update({ where: { id: second.id }, data: { isDefault: true } })
+    ).rejects.toMatchObject({ code: "P2002" });
+
+    expect(await db.account.count({ where: { userId: user.id, isDefault: true } })).toBe(1);
+  });
+});
+
 run("ledger on a real database", () => {
   it("25 concurrent creates give an exact balance, 25 transactions and 25 audit rows", async () => {
     const u = await mkUser("conc");

@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { money } from "@/components/wolverine/format";
 
 const COLORS = [
   "#FF6B6B",
@@ -36,6 +37,9 @@ export function DashboardOverview({ accounts, transactions }) {
   const [selectedAccountId, setSelectedAccountId] = useState(
     accounts.find((a) => a.isDefault)?.id || accounts[0]?.id
   );
+
+  const selectedAccount = accounts.find((account) => account.id === selectedAccountId);
+  const currency = selectedAccount?.currency || "USD";
 
   // Filter transactions for selected account
   const accountTransactions = transactions.filter(
@@ -134,7 +138,7 @@ export function DashboardOverview({ accounts, transactions }) {
                       ) : (
                         <ArrowUpRight className="mr-1 h-4 w-4" />
                       )}
-                      ${transaction.amount.toFixed(2)}
+                      {money(transaction.amount, currency)}
                     </div>
                   </div>
                 </div>
@@ -167,7 +171,7 @@ export function DashboardOverview({ accounts, transactions }) {
                     outerRadius={80}
                     fill="#8884d8"
                     dataKey="value"
-                    label={({ name, value }) => `${name}: $${value.toFixed(2)}`}
+                    label={({ name, value }) => `${name}: ${money(value, currency)}`}
                   >
                     {pieChartData.map((entry, index) => (
                       <Cell
@@ -177,7 +181,7 @@ export function DashboardOverview({ accounts, transactions }) {
                     ))}
                   </Pie>
                   <Tooltip
-                    formatter={(value) => `$${value.toFixed(2)}`}
+                    formatter={(value) => money(value, currency)}
                     contentStyle={{
                       backgroundColor: "hsl(var(--popover))",
                       border: "1px solid hsl(var(--border))",

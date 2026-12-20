@@ -8,7 +8,7 @@ describe("Anthropic Claude adapter", () => {
   });
 
   it("sends a server-side Messages API request and normalizes text and usage", async () => {
-    const fetchImpl = vi.fn(async (url, options) => ({
+    const fetchImpl = vi.fn(async () => ({
       ok: true,
       json: async () => ({
         content: [{ type: "text", text: '{"headline":"Grounded"}' }],

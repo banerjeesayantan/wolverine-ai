@@ -16,8 +16,9 @@ import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { updateBudget } from "@/actions/budget";
+import { money } from "@/components/wolverine/format";
 
-export function BudgetProgress({ initialBudget, currentExpenses }) {
+export function BudgetProgress({ initialBudget, currentExpenses, currency = "USD", fxMissingCount = 0 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [newBudget, setNewBudget] = useState(
     initialBudget?.amount?.toString() || ""
@@ -65,7 +66,7 @@ export function BudgetProgress({ initialBudget, currentExpenses }) {
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
         <div className="flex-1">
           <CardTitle className="text-sm font-medium">
-            Monthly Budget (Default Account)
+            Monthly Budget (All Accounts)
           </CardTitle>
           <div className="flex items-center gap-2 mt-1">
             {isEditing ? (
@@ -100,9 +101,7 @@ export function BudgetProgress({ initialBudget, currentExpenses }) {
               <>
                 <CardDescription>
                   {initialBudget
-                    ? `$${currentExpenses.toFixed(
-                        2
-                      )} of $${initialBudget.amount.toFixed(2)} spent`
+                    ? `${money(currentExpenses, currency)} of ${money(initialBudget.amount, currency)} spent`
                     : "No budget set"}
                 </CardDescription>
                 <Button
@@ -137,6 +136,11 @@ export function BudgetProgress({ initialBudget, currentExpenses }) {
             </p>
           </div>
         )}
+      {fxMissingCount > 0 && (
+        <p className="mt-3 text-xs text-gold">
+          {fxMissingCount} transaction(s) were excluded because a fresh reference rate is unavailable. Refresh rates on the FX page.
+        </p>
+      )}
       </CardContent>
     </Card>
   );

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { D, toDecimal, parseMoneyInput } from "@/lib/money";
+import { parseMoneyInput } from "@/lib/money";
 import { defineTool } from "./runtime";
 import { monthlySummary, cashFlowSeries, budgetStatus, detectAnomalies, forecastCashFlow, monthRange } from "@/services/analytics/engine";
 import { buildEvidence, generateInsight } from "@/services/ai/insights";
@@ -8,7 +8,7 @@ import { valuePortfolio } from "@/services/fx/convert";
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Month must look like 2026-12");
 
 // `repo` contract (all methods are scoped by userId inside the implementation):
-//   getTransactions(userId, {from, to}), getBudget(userId), getAccounts(userId), getRates(),
+//   getTransactions(userId, {from, to}), getBudget(userId), getAccounts(userId), getRates(userId),
 //   saveAlert(userId, alert) -> {created}, saveInsight(userId, insight) -> {id}, updateBudget(userId, amount),
 //   getUserEmail(userId)
 
@@ -69,7 +69,7 @@ export const tools = [
       const user = await ctx.repo.getUserSettings?.(ctx.userId);
       let portfolio = null;
       if (accounts?.length && accounts.some((a) => a.currency && a.currency !== (user?.baseCurrency ?? "USD"))) {
-        portfolio = valuePortfolio(accounts, user?.baseCurrency ?? "USD", await ctx.repo.getRates(), ctx.now());
+        portfolio = valuePortfolio(accounts, user?.baseCurrency ?? "USD", await ctx.repo.getRates(ctx.userId), ctx.now());
       }
       const evidence = buildEvidence({
         month: m, summary, cashFlow: series,

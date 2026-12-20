@@ -10,7 +10,7 @@ export const metadata = { title: "Command Center · Wolverine AI" };
 export default async function CommandCenterPage() {
   const d = await getCommandCenterData();
   const cur = d.baseCurrency;
-  const hasData = d.series.some((s) => s.income !== "0.00" || s.expense !== "0.00");
+  const hasData = d.fxMissingCount > 0 || d.series.some((s) => s.income !== "0.00" || s.expense !== "0.00");
   const n = d.insight?.narrative;
 
   return (
@@ -18,6 +18,16 @@ export default async function CommandCenterPage() {
       <PageHeader title="Command Center" subtitle={`Your position for ${d.month}, calculated from your recorded transactions.`}>
         <RunAgentButton agent="financial_analyst" label="Generate AI briefing" />
       </PageHeader>
+
+      <p className="mb-4 text-xs text-[#8A96A8]">
+        Cross-currency analytics use the latest stored reference rates, not historical transaction-date rates. Ledger amounts remain in each account’s native currency.
+      </p>
+
+      {d.fxMissingCount > 0 && (
+        <div role="alert" className="mb-6 rounded border border-gold/50 px-4 py-3 text-sm text-gold">
+          {d.fxMissingCount} transaction(s) were excluded from cross-currency analytics because no fresh reference rate is stored. Refresh reference rates on the FX page; the ledger amounts remain unchanged.
+        </div>
+      )}
 
       {!hasData ? (
         <Empty action={<Link href="/transaction/create" className="text-gold hover:underline">Add your first transaction</Link>}>

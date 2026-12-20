@@ -27,8 +27,8 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
-      - name: Dependency audit (production, report only)
-        run: npm audit --omit=dev || true
+      - name: Dependency audit (production)
+        run: npm audit --omit=dev
 
   integration:
     runs-on: ubuntu-latest

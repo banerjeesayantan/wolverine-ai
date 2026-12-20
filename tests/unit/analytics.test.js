@@ -22,6 +22,12 @@ describe("monthlySummary", () => {
     expect(s.byCategory.map((c) => c.category)).toEqual(["housing", "food"]);
     expect(s.byCategory[1].total).toBe("0.30");
   });
+  it("excludes transactions that cannot be converted into the reporting currency", () => {
+    const unavailable = tx("EXPENSE", "500.00", "2026-12-04T10:00:00Z", "travel", { fxMissing: true });
+    const s = monthlySummary([unavailable], "2026-12");
+    expect(s.expense).toBe("0.00");
+    expect(s.byCategory).toEqual([]);
+  });
   it("handles empty months without dividing by zero", () => {
     const s = monthlySummary([], "2026-12");
     expect(s).toMatchObject({ income: "0.00", expense: "0.00", net: "0.00", savingsRate: null, byCategory: [] });

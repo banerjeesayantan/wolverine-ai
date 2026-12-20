@@ -171,7 +171,7 @@ describe("reliability", () => {
 });
 
 describe("analyst and reporter agents", () => {
-  const goodModel = (txsEvidence) => ({ name: "fake", generate: async () => ({ text: JSON.stringify({ headline: "ok", summary: "You spent 1250.00 in 2026-12.", highlights: [{ text: "Spending was 1250.00.", evidenceKey: "summary.expense" }], recommendations: [], confidence: "medium" }), usage: { tokensIn: 100, tokensOut: 40 } }) });
+  const goodModel = () => ({ name: "fake", generate: async () => ({ text: JSON.stringify({ headline: "ok", summary: "You spent 1250.00 in 2026-12.", highlights: [{ text: "Spending was 1250.00.", evidenceKey: "summary.expense" }], recommendations: [], confidence: "medium" }), usage: { tokensIn: 100, tokensOut: 40 } }) });
   it("analyst stores a grounded AI insight and tracks token usage", async () => {
     const { runtime, repo, store } = setup({ txs: overBudget, model: goodModel() });
     const r = await runtime.runAgent("alice", "financial_analyst", {});
