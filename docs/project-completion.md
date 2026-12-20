@@ -14,11 +14,11 @@ This document is the source of truth for remaining engineering work. It separate
 
 ## Phase 1 — Repository and dependency stability
 
-- [ ] Reconcile PR #4 with the current `main` branch and the locally tested dependency changes.
-- [ ] Ensure `package.json` and `package-lock.json` are synchronized.
-- [ ] Keep CI on `npm ci`; do not mask lockfile drift with `npm install`.
-- [ ] Run lint, unit tests, build and production dependency audit.
-- [ ] Review and resolve dependency warnings that affect runtime or security; document accepted warnings.
+- [x] Reconcile PR #4 with the current `main` branch and locally tested dependency changes; validate the final dependency candidate on `fix/pr4-validation`.
+- [x] Ensure `package.json` and `package-lock.json` are synchronized; clean `npm ci --legacy-peer-deps` passed.
+- [x] Keep CI on `npm ci`; do not mask lockfile drift with `npm install`.
+- [x] Run lint, unit tests, build and production dependency audit; the dependency candidate passed and production audit reported zero vulnerabilities.
+- [x] Review and resolve dependency warnings that affect runtime or security; document accepted warnings. Remaining deprecation notices are documented and do not block runtime verification.
 
 ## Phase 2 — Database and persistence
 
