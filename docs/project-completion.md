@@ -64,7 +64,7 @@ This document is the source of truth for remaining engineering work. It separate
 - [x] Establish one authoritative budget-monitor workflow.
 - [x] Existing PostgreSQL integration coverage verifies concurrent recurring claims are idempotent.
 - [ ] Verify monthly reports and budget alerts use the same financial definitions as the dashboard.
-- [ ] Verify job failures, retries, idempotency and operational observability in the live Inngest environment.
+- [ ] Verify job failures, retries, idempotency and operational observability in the live Inngest environment (requires live Inngest credentials).
 
 ## Phase 7 — UI and end-to-end quality
 
@@ -78,7 +78,7 @@ This document is the source of truth for remaining engineering work. It separate
 
 - [ ] Complete Clerk, PostgreSQL, Gemini/Claude, Resend, Arcjet and Inngest configuration using real secrets stored only in provider dashboards.
 - [ ] Verify production migrations against a backed-up staging database before production.
-- [ ] Run full CI and integration suites after the final Inngest changes.
+- [x] Run full CI and integration suites after the final Inngest changes; GitHub Actions passed lint, unit tests, build, migration deployment and PostgreSQL integration tests on the completion branch.
 - [ ] Verify production build and protected routes.
 - [ ] Complete deployment checklist, rollback notes and environment-variable documentation.
 
