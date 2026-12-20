@@ -12,7 +12,7 @@ export default async function IntegrationsPage() {
         <div className="overflow-x-auto"><table className={tableCls}>
           <thead><tr><th className={thCls}>Service</th><th className={thCls}>Status</th><th className={thCls}>Needs</th></tr></thead>
           <tbody>{h.services.map((s) => (
-            <tr key={s.name}><td className={tdCls}>{s.name}</td><td className={tdCls}><Pill>{s.ok ? "OK" : "SETUP"}</Pill> <span className="ml-1 text-xs text-[#8A96A8]">{s.ok ? "configured" : "needs setup"}</span></td><td className={`${tdCls} text-[#8A96A8]`}>{s.detail}</td></tr>
+            <tr key={s.name}><td className={tdCls}>{s.name}</td><td className={tdCls}><Pill>{s.ok ? "OK" : "OVER"}</Pill> <span className="ml-1 text-xs text-[#8A96A8]">{s.ok ? "configured" : "not configured"}</span></td><td className={`${tdCls} text-[#8A96A8]`}>{s.detail}</td></tr>
           ))}</tbody></table></div>
       </Section>
       <Section title="Background work" className="mt-8">
