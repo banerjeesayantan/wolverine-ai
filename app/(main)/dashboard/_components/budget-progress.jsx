@@ -26,7 +26,6 @@ export function BudgetProgress({ initialBudget, currentExpenses }) {
   const {
     loading: isLoading,
     fn: updateBudgetFn,
-    data: updatedBudget,
     error,
   } = useFetch(updateBudget);
 
@@ -42,20 +41,18 @@ export function BudgetProgress({ initialBudget, currentExpenses }) {
       return;
     }
 
-    await updateBudgetFn(amount);
+    const response = await updateBudgetFn(amount);
+
+    if (response?.success) {
+      setIsEditing(false);
+      toast.success("Budget updated successfully");
+    }
   };
 
   const handleCancel = () => {
     setNewBudget(initialBudget?.amount?.toString() || "");
     setIsEditing(false);
   };
-
-  useEffect(() => {
-    if (updatedBudget?.success) {
-      setIsEditing(false);
-      toast.success("Budget updated successfully");
-    }
-  }, [updatedBudget]);
 
   useEffect(() => {
     if (error) {

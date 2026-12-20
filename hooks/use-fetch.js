@@ -20,6 +20,7 @@ const useFetch = (cb) => {
       } else {
         setData(response);
         setError(null);
+        return response;
       }
     } catch (error) {
       setError(error);

@@ -6,7 +6,7 @@
     "dev": "next dev --turbopack",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint --dir app --dir components --dir lib --dir actions --dir services --dir hooks --dir data --dir emails --dir tests",
+    "lint": "eslint app components lib actions services hooks data emails tests",
     "email": "email dev",
     "postinstall": "prisma generate",
     "test": "vitest run",
@@ -27,14 +27,14 @@
     "@radix-ui/react-slot": "^1.1.0",
     "@radix-ui/react-switch": "^1.1.1",
     "@radix-ui/react-tooltip": "^1.1.4",
-    "@react-email/components": "0.0.30",
+    "@react-email/components": "1.0.12",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
     "decimal.js": "^10.4.3",
     "inngest": "^3.27.4",
     "lucide-react": "^0.462.0",
-    "next": "15.5.31",
+    "next": "16.4.5",
     "next-themes": "^0.4.3",
     "react": "^19.0.0-rc-66855b96-20241106",
     "react-day-picker": "^8.10.1",
@@ -47,17 +47,22 @@
     "tailwind-merge": "^2.5.5",
     "tailwindcss-animate": "^1.0.7",
     "vaul": "^1.1.1",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "eslint": "^8",
+    "eslint": "^10",
     "eslint-config-next": "15.5.31",
     "pg": "^8.23.1",
     "postcss": "^8",
     "prisma": "^6.0.1",
-    "react-email": "3.0.3",
+    "react-email": "6.11.21",
     "tailwindcss": "^3.4.1",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "inngest": {
+      "zod": "^4.6.7"
+    }
   }
 }
