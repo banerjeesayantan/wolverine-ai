@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - name: Resolve lockfile for SDK dependency
-        run: npm install --package-lock-only --legacy-peer-deps
+        run: npm install --package-lock-only --ignore-scripts --legacy-peer-deps
       - name: Upload resolved lockfile
         uses: actions/upload-artifact@v4
         with:
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - name: Resolve lockfile for SDK dependency
-        run: npm install --package-lock-only --legacy-peer-deps
+        run: npm install --package-lock-only --ignore-scripts --legacy-peer-deps
       - run: npm ci --legacy-peer-deps
       - run: npx prisma generate
       # Validate the checked-in migration history against a clean PostgreSQL instance.
