@@ -37,19 +37,26 @@ export async function listAuditTrail(limit = 50) {
 }
 
 export async function getIntegrationHealth() {
-  await requireUser();
+  const { user } = await requireUser();
   const has = (k) => Boolean(process.env[k]);
-  const lastJob = await db.agentExecution.count({ where: { status: "FAILED", startedAt: { gt: new Date(Date.now() - 7 * 24 * 3600 * 1000) } } }).catch(() => null);
-  // Reports only whether configuration is present. Secrets and their values never leave the server.
+  const provider = (process.env.AI_PROVIDER || "gemini").toLowerCase();
+  const aiConfigured = provider === "anthropic" || provider === "claude"
+    ? has("ANTHROPIC_API_KEY")
+    : has("GEMINI_API_KEY");
+  const failedAgentRuns = await db.agentExecution.count({
+    where: { userId: user.id, status: "FAILED", startedAt: { gt: new Date(Date.now() - 7 * 24 * 3600 * 1000) } },
+  }).catch(() => null);
+
   return {
     services: [
       { name: "PostgreSQL (Prisma)", ok: has("DATABASE_URL"), detail: "DATABASE_URL" },
       { name: "Clerk authentication", ok: has("CLERK_SECRET_KEY") && has("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"), detail: "CLERK_SECRET_KEY, publishable key" },
-      { name: "Google Gemini", ok: has("GEMINI_API_KEY"), detail: `GEMINI_API_KEY (model: ${process.env.GEMINI_MODEL || "gemini-2.5-flash"})` },
-      { name: "Resend email", ok: has("RESEND_API_KEY"), detail: "RESEND_API_KEY" },
+      { name: "AI insights provider", ok: aiConfigured, detail: provider === "anthropic" || provider === "claude" ? "ANTHROPIC_API_KEY" : "GEMINI_API_KEY" },
+      { name: "Receipt scanning", ok: has("GEMINI_API_KEY"), detail: "GEMINI_API_KEY (Gemini receipt parser)" },
+      { name: "Resend email", ok: has("RESEND_API_KEY") && (process.env.NODE_ENV !== "production" || has("EMAIL_FROM")), detail: "RESEND_API_KEY and verified EMAIL_FROM in production" },
       { name: "Arcjet protection", ok: has("ARCJET_KEY"), detail: "ARCJET_KEY" },
-      { name: "Inngest workflows", ok: has("INNGEST_SIGNING_KEY") || process.env.NODE_ENV !== "production", detail: "INNGEST_SIGNING_KEY (required in production)" },
+      { name: "Inngest workflows", ok: process.env.NODE_ENV !== "production" || (has("INNGEST_SIGNING_KEY") && has("INNGEST_EVENT_KEY")), detail: "INNGEST_SIGNING_KEY and INNGEST_EVENT_KEY in production" },
     ],
-    failedAgentRunsLast7Days: lastJob,
+    failedAgentRunsLast7Days: failedAgentRuns,
   };
 }
