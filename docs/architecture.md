@@ -29,8 +29,8 @@ flowchart LR
 | Presentation | `app/`, `components/` | Server components fetch via actions; small client components for buttons. |
 | Application | `actions/` | Authenticate, rate limit, validate, call a service, return `{success, ...}`. |
 | Domain | `services/` | Takes its database as a parameter, so it is unit-tested with in-memory fakes. |
-| Infrastructure | `lib/`, `services/agents/prisma-*.js` | Prisma, Clerk, Arcjet, Resend, Gemini adapters. |
-| Jobs | `lib/inngest/` | Recurring transactions, reports, budget alerts, FX refresh, budget-monitor agent. |
+| Infrastructure | `lib/`, `services/agents/prisma-*.js` | Prisma, Clerk, Arcjet, Resend, Gemini and Claude adapters. |
+| Jobs | `lib/inngest/` | Recurring transactions, approval-gated monthly reports, one budget-monitor agent, FX refresh. |
 
 ## Key flows
 
@@ -38,9 +38,9 @@ flowchart LR
 
 **Recurring posting** (`services/transactions/recurring.js`): claims the schedule with `updateMany` keyed on the `nextRecurringDate` that was read. Of two concurrent runs only one claim succeeds; claim, posting, balance and audit commit together.
 
-**AI briefing** (`services/ai/insights.js`): engine output becomes an evidence object; Gemini returns JSON; the response is schema-checked, every `evidenceKey` must exist, and every number in the text must appear in the evidence. Failure falls back to a template built only from evidence.
+**AI briefing** (`services/ai/insights.js`): engine output becomes an evidence object; the selected Gemini or Claude provider returns JSON; the response is schema-checked, every `evidenceKey` must exist, and every number in the text must appear in the evidence. Failure falls back to a template built only from evidence.
 
-**Agent run with approval** (`services/agents/runtime.js`): the agent calls tools by name; a tool outside its allow-list is denied and recorded; consequential tools create one open approval per (user, action, payload); `decideApproval` is user-scoped, checks expiry, claims the approval with compare-and-set, re-validates the stored payload, then executes.
+**Agent run with approval** (`services/agents/runtime.js`): the agent calls tools by name; a tool outside its allow-list is denied and recorded; consequential tools create one open approval per (user, action, payload), enforced by a PostgreSQL partial unique index; `decideApproval` is user-scoped, checks expiry, claims the approval with compare-and-set, re-validates the stored payload, then executes.
 
 ## Data model additions (additive only)
 
