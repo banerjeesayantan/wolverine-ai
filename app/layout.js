@@ -1,10 +1,8 @@
-import { IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
 import Header from "@/components/header";
 import { ClerkProvider } from "@clerk/nextjs";
 import { Toaster } from "sonner";
 
-const plex = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600"] });
 
 export const metadata = {
   title: "Wolverine AI",
