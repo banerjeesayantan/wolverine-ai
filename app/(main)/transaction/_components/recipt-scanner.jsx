@@ -26,10 +26,16 @@ export function ReceiptScanner({ onScanComplete }) {
   };
 
   useEffect(() => {
-    if (scannedData && !scanReceiptLoading) {
-      onScanComplete(scannedData);
-      toast.success("Receipt scanned successfully");
+    if (!scannedData || scanReceiptLoading) return;
+    if (scannedData.success === false) {
+      toast.error(scannedData.error || "Could not scan this receipt. Please try again.");
+      return;
     }
+    if (!Number.isFinite(Number(scannedData.amount)) || !scannedData.date) {
+      toast.error("The receipt could not be read. Please try a clearer image.");
+      return;
+    }
+    onScanComplete(scannedData);
   }, [scanReceiptLoading, scannedData]);
 
   return (
@@ -43,6 +49,7 @@ export function ReceiptScanner({ onScanComplete }) {
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) handleReceiptScan(file);
+          e.target.value = "";
         }}
       />
       <Button
