@@ -82,7 +82,7 @@ describe("Prisma agent approval deduplication", () => {
 
     expect(result).toBe(replacement);
     expect(db.agentApproval.updateMany).toHaveBeenCalledWith({
-      where: { id: "approval-expired", status: "PENDING", expiresAt: { lte: now } },
+      where: { id: "approval-expired", userId: "user-1", status: "PENDING", expiresAt: { lte: now } },
       data: { status: "EXPIRED", decidedAt: now },
     });
     expect(db.agentApproval.create).toHaveBeenCalledTimes(2);
