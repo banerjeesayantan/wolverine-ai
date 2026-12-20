@@ -34,3 +34,16 @@ All 84 tests and lint pass after the change. `next build` compiles and type-chec
 | After `next` + `vitest` upgrades | 17 | 1 | 6 | 9 | 1 | 7 (critical: 0, high: 3, moderate: 4) |
 
 Remaining production findings: @react-email/code-block, @react-email/components, inngest, next, postcss, prismjs, zod. The `zod` finding is mitigated in code by `parseIdList` (list size is bounded before validation); upgrading to zod 4 is a separate, breaking change. `@react-email/*` and `prismjs` are used only to render email templates on the server. Review each with `npm audit --omit=dev` before release.
+
+
+## Current production audit — 2026-12-20
+
+A fresh `npm audit --omit=dev` from the main-based completion branch reports **7 production findings: 3 high and 4 moderate**. The report includes vulnerable PostCSS pulled through Next.js, Zod 3.x pulled by the application/Inngest dependency graph, and PrismJS pulled through the older React Email components package.
+
+PR [#4](https://github.com/banerjeesayantan/wolverine-ai/pull/4) is the dependency-remediation candidate:
+- Next.js 15.5.31 → 16.4.5 (moves beyond the affected Next/PostCSS range).
+- Zod 3.x → 4.6.7 (addresses the constrained-collection memory exhaustion advisory; application tests must remain green).
+- `@react-email/components` 0.0.30 → 1.0.12 and PrismJS 1.29 → 1.30.0.
+- ESLint 8 → 10 and Vitest 5 / Vite 8 updates.
+
+The final dependency candidate was validated on the mirror branch `fix/pr4-validation` with the same package manifest, lockfile, application layout and ESLint rules as PR #4 (the only difference is a comment in the ESLint config). GitHub Actions passed clean install, lint, all 163 unit tests, production build, PostgreSQL integration tests, and `npm audit --omit=dev` reported **0 vulnerabilities**. PR #4 remains open and unmerged; its head is the corresponding dependency branch and should be reviewed before merging.

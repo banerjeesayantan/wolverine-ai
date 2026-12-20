@@ -2,22 +2,26 @@
 
 ## Environment variables
 
-See `.env.example`. Server-only secrets (`CLERK_SECRET_KEY`, `GEMINI_API_KEY`, `RESEND_API_KEY`, `ARCJET_KEY`, `DATABASE_URL`, Inngest keys) must never be prefixed `NEXT_PUBLIC_`. Only `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and the Clerk URL settings are public.
+See `.env.example`. `AI_PROVIDER` defaults to `gemini`; set it to `anthropic` to use Claude. The selected provider key must be configured. Server-only secrets (`CLERK_SECRET_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `RESEND_API_KEY`, `ARCJET_KEY`, `DATABASE_URL`, Inngest keys) must never be prefixed `NEXT_PUBLIC_`. Only `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and the Clerk URL settings are public.
 
 ## Database migration (do this deliberately)
 
-1. On a **development** database: `npx prisma migrate dev --name wolverine_phase2`. This generates `prisma/migrations/<timestamp>_wolverine_phase2/migration.sql`. Read it. It should only add columns with defaults, add nullable columns, add one index, and create new tables and enums.
-2. Commit the generated migration.
-3. For production: `npx prisma migrate deploy` run by you against the production database after taking a backup. The build does not run migrations.
+The repository includes a reviewed additive migration that brings the original finance schema up to the current Wolverine AI schema, including FX, audit, risk, agent execution and approval tables.
 
-Existing rows keep working: new account columns default (`currency = 'USD'`, `baseCurrency = 'USD'`) and transaction FX fields are nullable.
+1. Point `DATABASE_URL` and `DIRECT_URL` at a **development or disposable test database**.
+2. Run `npx prisma generate`.
+3. Run `npx prisma migrate deploy` to apply the checked-in migration history. Do not use `prisma db push` as a substitute for migration history.
+4. For future schema changes, use `npx prisma migrate dev --name <descriptive_name>` against a development database, inspect the generated SQL, and commit the migration with the matching schema change.
+5. For production, take a database backup first, then run `npx prisma migrate deploy` as a controlled release step. The application build does not run migrations.
+
+The Wolverine AI migration is additive: existing account currency values are initialized to USD, the user's reporting currency defaults to USD, transaction FX fields are nullable, and the new feature tables are created without deleting existing financial records. Confirm the user's intended currency before relying on the USD default for pre-existing accounts.
 
 ## Vercel
 
 1. Import the repository; framework preset Next.js; install command `npm install --legacy-peer-deps`.
 2. Add every variable from `.env.example` for Production (and Preview if used).
 3. Clerk: add your production domain in the Clerk dashboard and set the sign-in/up URLs. This app uses no Clerk webhooks (the user row is created on first sign-in).
-4. Inngest: create an app, set `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY`, then sync the app URL `https://<your-domain>/api/inngest`. This registers the cron jobs (recurring transactions, monthly reports, budget alerts, FX refresh, daily budget monitor).
+4. Inngest: create an app, set `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY`, then sync the app URL `https://<your-domain>/api/inngest`. This registers recurring transaction processing, monthly report approval requests, daily budget monitoring, and weekday FX refresh. Monthly report emails and consequential budget changes remain approval-gated; the legacy duplicate budget-email and direct-AI report jobs have been removed.
 5. Arcjet: set `ARCJET_KEY`. Confirm monitoring requests (Inngest) are not blocked by the bot rule.
 6. Resend: verify a sending domain and set `EMAIL_FROM` to an address on it.
 

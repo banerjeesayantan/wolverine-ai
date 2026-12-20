@@ -214,12 +214,14 @@ model AgentApproval {
   execution   AgentExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
   action      String         // consequential tool the agent wants to run
   payload     Json
+  payloadKey  String
   status      ApprovalStatus @default(PENDING)
   decidedAt   DateTime?
   expiresAt   DateTime
   createdAt   DateTime       @default(now())
 
   @@index([userId, status])
+  @@index([executionId])
   @@map("agent_approvals")
 }
 
