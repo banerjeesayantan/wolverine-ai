@@ -1,3 +1,4 @@
+// Flat ESLint config for Next.js and JSX sources.
 import nextPlugin from "@next/eslint-plugin-next";
 
 const nextRules = {
