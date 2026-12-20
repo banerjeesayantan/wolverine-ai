@@ -65,7 +65,6 @@ See [docs/setup-and-deployment.md](docs/setup-and-deployment.md) (Vercel, Innges
 ## Known limitations
 
 - Unit tests use an in-memory stand-in for Prisma. The database behaviours they assume are separately verified against real PostgreSQL 16 by `postgres-semantics.test.js`; the Prisma-level integration tests are first exercised by the CI integration job.
-- The Financial Operations screens (dashboard, account, transaction form) keep their original light styling.
 - Charts on the original dashboard still do display arithmetic in JavaScript numbers; the new Command Center uses exact server-side values.
 - Cross-currency transaction analytics use the latest stored reference rate, not the historical rate on the transaction date. Transactions without a fresh rate are excluded from aggregates and explicitly disclosed.
 - The FX rate provider response format and the default Gemini model name still require live-service verification; both are isolated behind one small module each.
