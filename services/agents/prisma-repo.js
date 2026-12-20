@@ -1,8 +1,35 @@
 // Prisma implementation of the tools' `repo`. Every method takes userId and filters by it.
+import { normalizeTransactions } from "@/services/fx/analytics";
+
 export function createPrismaRepo(db) {
+  const ratesFor = (baseCurrency, currencies) => {
+    if (!currencies.length) return [];
+    return db.exchangeRate.findMany({
+      where: {
+        OR: [
+          { base: baseCurrency, quote: { in: currencies } },
+          { base: { in: currencies }, quote: baseCurrency },
+        ],
+      },
+      orderBy: { asOf: "desc" },
+      take: 5000,
+    });
+  };
   return {
-    getTransactions: (userId, { from, to }) =>
-      db.transaction.findMany({ where: { userId, status: "COMPLETED", date: { gte: from, lt: to } }, orderBy: { date: "asc" } }),
+    async getTransactions(userId, { from, to }) {
+      const [user, transactions] = await Promise.all([
+        db.user.findUnique({ where: { id: userId }, select: { baseCurrency: true } }),
+        db.transaction.findMany({
+          where: { userId, status: "COMPLETED", date: { gte: from, lt: to } },
+          include: { account: { select: { currency: true } } },
+          orderBy: { date: "asc" },
+        }),
+      ]);
+      if (!user) return [];
+      const currencies = [...new Set(transactions.map((t) => t.account?.currency).filter((c) => c && c !== user.baseCurrency))];
+      const rates = await ratesFor(user.baseCurrency, currencies);
+      return normalizeTransactions(transactions, user.baseCurrency, rates, new Date());
+    },
 
     async getBudget(userId) {
       const b = await db.budget.findFirst({ where: { userId } });
@@ -16,7 +43,15 @@ export function createPrismaRepo(db) {
 
     getUserSettings: (userId) => db.user.findUnique({ where: { id: userId }, select: { baseCurrency: true } }),
 
-    getRates: () => db.exchangeRate.findMany({ orderBy: { asOf: "desc" }, take: 1000 }),
+    async getRates(userId) {
+      const user = await db.user.findUnique({
+        where: { id: userId },
+        select: { baseCurrency: true, accounts: { select: { currency: true } } },
+      });
+      if (!user) return [];
+      const currencies = [...new Set(user.accounts.map((a) => a.currency).filter((c) => c !== user.baseCurrency))];
+      return ratesFor(user.baseCurrency, currencies);
+    },
 
     async saveAlert(userId, alert) {
       try {
