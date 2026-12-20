@@ -26,7 +26,7 @@ jobs:
           cache: npm
 
       - name: Regenerate npm lockfile for Clerk Core 3
-        run: npm install --package-lock-only --ignore-scripts @clerk/nextjs@^7.15.0 react@^19.2.3 react-dom@^19.2.3 eslint-config-next@16.4.5 eslint@^9.39.5
+        run: npm install --package-lock-only --ignore-scripts --legacy-peer-deps @clerk/nextjs@^7.15.0 react@^19.2.3 react-dom@^19.2.3 eslint-config-next@16.4.5 eslint@^9.39.5
 
       - name: Commit generated dependency files
         run: |
