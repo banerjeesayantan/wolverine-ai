@@ -71,6 +71,8 @@ export function createPrismaStore(db) {
 
     getApproval: (userId, id) => db.agentApproval.findFirst({ where: { id, userId } }),
 
+    getExecution: (userId, id) => db.agentExecution.findFirst({ where: { id, userId } }),
+
     // Compare-and-set: only a PENDING approval owned by this user can be decided, and only once.
     async decideApproval(userId, id, status, at) {
       const expiresAt = status === "EXPIRED" ? { lte: at } : { gt: at };
