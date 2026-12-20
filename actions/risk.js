@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth/require-user";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { toSafeError, NotFoundError } from "@/lib/errors";
 import { idSchema } from "@/lib/validation/finance";
 
@@ -15,7 +16,8 @@ export async function listRiskAlerts() {
 
 export async function setAlertStatus(alertId, status) {
   try {
-    const { user } = await requireUser();
+    const { user, clerkUserId } = await requireUser();
+    await enforceRateLimit(clerkUserId);
     const next = z.enum(["ACKNOWLEDGED", "RESOLVED"]).parse(status);
     const r = await db.riskAlert.updateMany({
       where: { id: idSchema.parse(alertId), userId: user.id },
@@ -40,9 +42,9 @@ export async function getIntegrationHealth() {
   const { user } = await requireUser();
   const has = (k) => Boolean(process.env[k]);
   const provider = (process.env.AI_PROVIDER || "gemini").toLowerCase();
-  const aiConfigured = provider === "anthropic" || provider === "claude"
-    ? has("ANTHROPIC_API_KEY")
-    : has("GEMINI_API_KEY");
+  const isAnthropic = provider === "anthropic" || provider === "claude";
+  const isGemini = provider === "gemini";
+  const aiConfigured = isAnthropic ? has("ANTHROPIC_API_KEY") : isGemini && has("GEMINI_API_KEY");
   const failedAgentRuns = await db.agentExecution.count({
     where: { userId: user.id, status: "FAILED", startedAt: { gt: new Date(Date.now() - 7 * 24 * 3600 * 1000) } },
   }).catch(() => null);
@@ -51,7 +53,7 @@ export async function getIntegrationHealth() {
     services: [
       { name: "PostgreSQL (Prisma)", ok: has("DATABASE_URL"), detail: "DATABASE_URL" },
       { name: "Clerk authentication", ok: has("CLERK_SECRET_KEY") && has("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"), detail: "CLERK_SECRET_KEY, publishable key" },
-      { name: "AI insights provider", ok: aiConfigured, detail: provider === "anthropic" || provider === "claude" ? "ANTHROPIC_API_KEY" : "GEMINI_API_KEY" },
+      { name: "AI insights provider", ok: aiConfigured, detail: isAnthropic ? "ANTHROPIC_API_KEY" : isGemini ? "GEMINI_API_KEY" : "Unsupported AI_PROVIDER value" },
       { name: "Receipt scanning", ok: has("GEMINI_API_KEY"), detail: "GEMINI_API_KEY (Gemini receipt parser)" },
       { name: "Resend email", ok: has("RESEND_API_KEY") && (process.env.NODE_ENV !== "production" || has("EMAIL_FROM")), detail: "RESEND_API_KEY and verified EMAIL_FROM in production" },
       { name: "Arcjet protection", ok: has("ARCJET_KEY"), detail: "ARCJET_KEY" },
