@@ -144,6 +144,25 @@ describe("corporate tenant integrity constraints", () => {
     });
   });
 
+  it("rejects an expense policy managed by a user outside the organization", async () => {
+    await fixture(async (c, ids) => {
+      await expectConstraintViolation(c,
+        'INSERT INTO "corporate_expense_policies" ("id","organizationId","maxExpenseMinor","allowedCategories","version","createdById","updatedById","updatedAt") VALUES ($1,$2,10000,ARRAY[\'Travel\']::TEXT[],1,$3,$3,NOW())',
+        [randomUUID(), ids.orgA, ids.userB],
+        "expense_policy_actor_same_organization",
+      );
+    });
+  });
+
+  it("allows an expense policy managed by an active member of the organization", async () => {
+    await fixture(async (c, ids) => {
+      await c.query(
+        'INSERT INTO "corporate_expense_policies" ("id","organizationId","maxExpenseMinor","allowedCategories","version","createdById","updatedById","updatedAt") VALUES ($1,$2,10000,ARRAY[\'Travel\']::TEXT[],1,$3,$3,NOW())',
+        [randomUUID(), ids.orgA, ids.userA],
+      );
+    });
+  });
+
   it("allows valid same-organization expense and budget writes", async () => {
     await fixture(async (c, ids) => {
       const expenseId = randomUUID();
