@@ -435,7 +435,6 @@ async function route(request, path) {
       expenseDate: { gte: periodStart, lt: periodEndExclusive },
     };
     const generatedAt = new Date();
-    const classify = classifyCorporateExpenseStatus;
     const money = (value) => ({ amountMinor: minorDto(value), currency });
     const statusRows = await db.expense.groupBy({
       by: ["status"], where: reportWhere,
