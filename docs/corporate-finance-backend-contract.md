@@ -48,9 +48,11 @@ All endpoints below require an authenticated Wolverine user. Organization-scoped
 | POST | `/api/v1/organizations/invitations/accept` | Accept an invitation using a request-body token; signed-in email must match | Authenticated invitee |
 | POST | `/api/v1/organizations/:organizationId/invitations/:invitationId/revoke` | Revoke a pending invitation | Owner / Admin |
 | POST | `/api/v1/organizations/:organizationId/members/:memberId/role` | Change a member role; only the owner can grant Admin | Owner / Admin |
-| POST | `/api/v1/organizations/:organizationId/members/:memberId/suspend` | Suspend member access; owner and self-suspension are blocked | Owner / Admin |
+| POST | `/api/v1/organizations/:organizationId/members/:memberId/suspend` | Suspend member access; owner and self-suspension are blocked | Owner / Admin |\n| POST | `/api/v1/organizations/:organizationId/members/:memberId/reactivate` | Restore a suspended member to active access | Owner / Admin |
 
-Invitation tokens are generated with cryptographically secure randomness, stored only as SHA-256 hashes, expire after seven days, are accepted transactionally once, and are bound to the invited email address. The invitation database enum deliberately excludes the OWNER role. If email delivery fails, the invitation is revoked rather than left usable.
+
+
+Member role changes and status transitions use conditional database updates inside the same transaction as their immutable lifecycle event. If a concurrent update wins, the request returns `409 MEMBER_CHANGED_CONCURRENTLY` instead of recording an audit snapshot based on stale state. Reactivation accepts only a currently suspended, non-owner member and records `MEMBER_REACTIVATED` transactionally. Repeated suspension is idempotent; attempting to reactivate an already-active member returns `409 MEMBER_NOT_SUSPENDED`.\n\nInvitation tokens are generated with cryptographically secure randomness, stored only as SHA-256 hashes, expire after seven days, are accepted transactionally once, and are bound to the invited email address. The invitation database enum deliberately excludes the OWNER role. If email delivery fails, the invitation is revoked rather than left usable.
 
 ## Implemented endpoints
 
