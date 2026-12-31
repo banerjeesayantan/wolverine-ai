@@ -347,6 +347,37 @@ async function createCorporateNotification({ organizationId, recipientId, actorI
   return notification;
 }
 
+async function notifyNextApprovalStage({ organizationId, expense, actorId }) {
+  if (expense.status !== "in_review") return;
+  const nextStage = expense.approvalSteps?.find((step) => step.status === "PENDING");
+  if (!nextStage) return;
+  const previouslyApprovedBy = (expense.approvalSteps || [])
+    .filter((step) => step.status === "APPROVED" && step.decidedById)
+    .map((step) => step.decidedById);
+  const eligibleRoles = nextStage.requiredRole === "APPROVER"
+    ? ["APPROVER", "FINANCE_MANAGER", "OWNER", "ADMIN"]
+    : ["FINANCE_MANAGER", "OWNER", "ADMIN"];
+  const recipients = await db.organizationMember.findMany({
+    where: {
+      organizationId, status: "ACTIVE", role: { in: eligibleRoles },
+      userId: { notIn: [expense.employeeId, ...previouslyApprovedBy] },
+    },
+    select: { userId: true },
+    take: 100,
+  });
+  await Promise.all(recipients.map((recipient) => createCorporateNotification({
+    organizationId,
+    recipientId: recipient.userId,
+    actorId,
+    type: "approval_stage_ready",
+    title: "Expense approval stage ready",
+    body: `Expense ${expense.merchant} is awaiting ${nextStage.label} review.`,
+    resourceType: "expense",
+    resourceId: expense.id,
+    dedupeKey: `approval-stage:${expense.id}:${nextStage.sequence}:${recipient.userId}`,
+  })));
+}
+
 async function route(request, path) {
   const { user, clerkUserId } = await requireApiUser(request);
   const write = request.method === "POST";
@@ -1582,6 +1613,7 @@ async function route(request, path) {
   if (write && resource === "expenses" && action === "review") {
     if (!canDecideExpenses(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot decide expenses.");
     const { expense, event } = await review(request, user, organizationId, id, role);
+    await notifyNextApprovalStage({ organizationId, expense, actorId: user.id });
     if (expense.employeeId !== user.id) {
       await createCorporateNotification({
         organizationId, recipientId: expense.employeeId, actorId: user.id,
@@ -1595,6 +1627,7 @@ async function route(request, path) {
   if (write && resource === "approvals" && action === "decision") {
     if (!canDecideExpenses(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot decide approvals.");
     const { expense, event } = await review(request, user, organizationId, id, role);
+    await notifyNextApprovalStage({ organizationId, expense, actorId: user.id });
     if (expense.employeeId !== user.id) {
       await createCorporateNotification({
         organizationId, recipientId: expense.employeeId, actorId: user.id,
