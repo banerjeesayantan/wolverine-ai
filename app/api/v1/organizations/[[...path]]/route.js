@@ -277,7 +277,9 @@ async function review(request, user, organizationId, expenseId, role) {
   const where = { id: expenseId, organizationId };
   const include = { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } }, approvalSteps: { orderBy: { sequence: "asc" } } };
   return db.$transaction(async (tx) => {
-    if (!(await tx.expense.findFirst({ where }))) throw new ApiError(404, "NOT_FOUND", "Expense not found.");
+    const currentExpense = await tx.expense.findFirst({ where });
+    if (!currentExpense) throw new ApiError(404, "NOT_FOUND", "Expense not found.");
+    if (currentExpense.employeeId === user.id) throw new ApiError(403, "SELF_REVIEW_NOT_ALLOWED", "An expense submitter cannot approve or reject their own expense.");
     let event = await tx.expenseEvent.findUnique({ where: { expenseId_idempotencyKey: { expenseId, idempotencyKey: key } } });
     if (event && (event.decision !== body.decision || event.reason !== body.reason)) {
       throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different decision.");
@@ -294,6 +296,8 @@ async function review(request, user, organizationId, expenseId, role) {
         const roleMatches = role === activeStep.requiredRole || elevated ||
           (activeStep.requiredRole === "APPROVER" && role === "FINANCE_MANAGER");
         if (!roleMatches) throw new ApiError(403, "APPROVAL_STAGE_ROLE_REQUIRED", "Your organization role cannot decide the current approval stage.");
+        const priorDecision = await tx.corporateExpenseApprovalStep.findFirst({ where: { expenseId, organizationId, status: "APPROVED", decidedById: user.id, sequence: { lt: activeStep.sequence } }, select: { id: true } });
+        if (priorDecision) throw new ApiError(403, "SEPARATION_OF_DUTIES", "A reviewer cannot approve more than one stage of the same expense.");
         if (body.decision === "approve") {
           await tx.corporateExpenseApprovalStep.update({
             where: { id: activeStep.id },
