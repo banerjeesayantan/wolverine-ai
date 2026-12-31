@@ -529,10 +529,12 @@ model CorporateApprovalAssignment {
   delegatedFrom  User?                            @relation("CorporateApprovalDelegator", fields: [delegatedFromId], references: [id], onDelete: Restrict)
   status         CorporateApprovalAssignmentStatus @default(ACTIVE)
   reason         String                           @db.VarChar(500)
+  idempotencyKey String
   createdAt      DateTime                         @default(now())
   updatedAt      DateTime                         @updatedAt
 
   @@index([organizationId, reviewerId, status, createdAt])
+  @@unique([organizationId, idempotencyKey])
   @@index([expenseId, createdAt])
   @@map("corporate_approval_assignments")
 }
