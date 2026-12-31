@@ -144,6 +144,19 @@ describe("corporate reporting route authorization and period validation", () => 
     }));
   });
 
+  it("rejects expense access when the caller has no active organization membership", async () => {
+    mocks.findMembership.mockResolvedValue(null);
+    const expenseContext = { params: Promise.resolve({ path: [organizationId, "expenses"] }) };
+    const expenseRequest = new Request(`http://localhost/api/v1/organizations/${organizationId}/expenses`);
+
+    const response = await GET(expenseRequest, expenseContext);
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
+    expect(mocks.findDepartments).not.toHaveBeenCalled();
+    expect(mocks.findExpenses).not.toHaveBeenCalled();
+  });
+
   it("scopes expense list queries to the authorized organization", async () => {
     const expenseContext = { params: Promise.resolve({ path: [organizationId, "expenses"] }) };
     const expenseRequest = new Request(`http://localhost/api/v1/organizations/${organizationId}/expenses`);
