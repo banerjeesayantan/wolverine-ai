@@ -18,7 +18,7 @@ async function fixture(run) {
     for (const [key, suffix] of [["userA", "a"], ["userB", "b"]]) {
       await client.query(
         'INSERT INTO "users" ("id", "clerkUserId", "email", "updatedAt") VALUES ($1, $2, $3, NOW())',
-        [ids[key], `tenant-${suffix}-${ids[key]} `, `tenant-${suffix}-${ids[key]}@example.test`],
+        [ids[key], `tenant-${suffix}-${ids[key]}`, `tenant-${suffix}-${ids[key]}@example.test`],
       );
     }
     await client.query('INSERT INTO "Organization" ("id", "ownerId", "name") VALUES ($1, $2, $3), ($4, $5, $6)', [
