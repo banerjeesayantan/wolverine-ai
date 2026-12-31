@@ -74,7 +74,8 @@ function approvalDto(e) {
 
 async function review(request, user, organizationId, expenseId) {
   const body = reviewInput.parse(await request.json());
-  const key = body.idempotencyKey || request.headers.get("idempotency-key");
+  const rawKey = body.idempotencyKey || request.headers.get("idempotency-key");
+  const key = rawKey ? text.parse(rawKey) : null;
   const version = body.expectedVersion ?? body.version;
   if (!key || version === undefined) throw new ApiError(400, "INVALID_DECISION", "Version and idempotency key are required.");
   const where = { id: expenseId, organizationId };
@@ -127,8 +128,9 @@ async function route(request, path) {
     return { data: { ...saved, budgetMinor: Number(saved.budgetMinor) } };
   }
   if (write && resource === "expenses" && !id) {
-    const idempotencyKey = request.headers.get("idempotency-key");
-    if (!idempotencyKey) throw new ApiError(400, "INVALID_REQUEST", "Idempotency-Key header is required.");
+    const rawIdempotencyKey = request.headers.get("idempotency-key");
+    if (!rawIdempotencyKey) throw new ApiError(400, "INVALID_REQUEST", "Idempotency-Key header is required.");
+    const idempotencyKey = text.parse(rawIdempotencyKey);
     const data = expenseInput.parse(await request.json());
     if (!(await db.department.findFirst({ where: { id: data.departmentId, organizationId } }))) {
       throw new ApiError(404, "NOT_FOUND", "Department not found.");
