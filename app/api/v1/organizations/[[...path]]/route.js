@@ -6,6 +6,7 @@ import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { toSafeError, UnauthorizedError } from "@/lib/errors";
 import { canManageDepartments, canManageMembers, canSubmitExpenses, canDecideExpenses } from "@/lib/corporate/permissions";
 import { sendEmail } from "@/lib/email/send-email";
+import { stableJson, budgetAllocationTotal } from "@/lib/corporate/budgets";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
@@ -326,7 +327,7 @@ async function route(request, path) {
     if (data.periodEnd <= data.periodStart) throw new ApiError(400, "INVALID_PERIOD", "Budget period end must be after its start.");
     const allocationIds = data.allocations.map((a) => a.departmentId);
     if (new Set(allocationIds).size !== allocationIds.length) throw new ApiError(400, "DUPLICATE_ALLOCATION", "A department can appear only once in a budget.");
-    const allocatedTotal = data.allocations.reduce((total, item) => total + BigInt(item.allocatedMinor), 0n);
+    const allocatedTotal = budgetAllocationTotal(data.allocations);
     if (allocatedTotal > BigInt(data.totalMinor)) throw new ApiError(400, "ALLOCATIONS_EXCEED_TOTAL", "Department allocations cannot exceed the total budget.");
     const ownedDepartments = await db.department.count({ where: { organizationId, id: { in: allocationIds } } });
     if (ownedDepartments !== allocationIds.length) throw new ApiError(404, "DEPARTMENT_NOT_FOUND", "One or more departments do not belong to this organization.");
@@ -348,7 +349,7 @@ async function route(request, path) {
         plan.periodStart.getTime() === data.periodStart.getTime() &&
         plan.periodEnd.getTime() === data.periodEnd.getTime() &&
         plan.currency === currency && plan.totalMinor === BigInt(data.totalMinor) &&
-        JSON.stringify(existingRevision?.allocations ?? null) === JSON.stringify(allocations);
+        stableJson(existingRevision?.allocations ?? null) && JSON.stringify(stableJson(existingRevision?.allocations ?? null)) === JSON.stringify(stableJson(allocations));
       if (existingRevision) {
         if (!sameRequest) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different budget.");
         return tx.budgetPlan.findUnique({ where: { id: plan.id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
@@ -378,7 +379,7 @@ async function route(request, path) {
     if (data.periodEnd <= data.periodStart) throw new ApiError(400, "INVALID_PERIOD", "Budget period end must be after its start.");
     const allocations = [...data.allocations].sort((a,b) => a.departmentId.localeCompare(b.departmentId));
     if (new Set(allocations.map((a) => a.departmentId)).size !== allocations.length) throw new ApiError(400, "DUPLICATE_ALLOCATION", "A department can appear only once in a budget.");
-    const allocatedTotal = allocations.reduce((total, item) => total + BigInt(item.allocatedMinor), 0n);
+    const allocatedTotal = budgetAllocationTotal(allocations);
     if (allocatedTotal > BigInt(data.totalMinor)) throw new ApiError(400, "ALLOCATIONS_EXCEED_TOTAL", "Department allocations cannot exceed the total budget.");
     const ownedDepartments = await db.department.count({ where: { organizationId, id: { in: allocations.map((a) => a.departmentId) } } });
     if (ownedDepartments !== allocations.length) throw new ApiError(404, "DEPARTMENT_NOT_FOUND", "One or more departments do not belong to this organization.");
@@ -392,7 +393,7 @@ async function route(request, path) {
         const prior = current.revisions[0];
         const expectedSnapshot = { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, allocations };
         const same = prior.reason === data.reason && prior.version === data.expectedVersion + 1 &&
-          JSON.stringify(prior.snapshot) === JSON.stringify(expectedSnapshot);
+          JSON.stringify(stableJson(prior.snapshot)) === JSON.stringify(stableJson(expectedSnapshot));
         if (!same) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different budget revision.");
         return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
       }
