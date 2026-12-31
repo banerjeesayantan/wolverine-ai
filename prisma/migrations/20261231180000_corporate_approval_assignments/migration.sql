@@ -9,6 +9,7 @@ CREATE TABLE "corporate_approval_assignments" (
   "delegatedFromId" TEXT,
   "status" "CorporateApprovalAssignmentStatus" NOT NULL DEFAULT 'ACTIVE',
   "reason" VARCHAR(500) NOT NULL,
+  "idempotencyKey" TEXT NOT NULL,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "corporate_approval_assignments_pkey" PRIMARY KEY ("id"),
@@ -21,6 +22,7 @@ CREATE TABLE "corporate_approval_assignments" (
 
 CREATE UNIQUE INDEX "corporate_approval_assignments_one_active_per_expense"
 ON "corporate_approval_assignments" ("expenseId") WHERE "status" = 'ACTIVE';
+CREATE UNIQUE INDEX "corporate_approval_assignments_org_idempotency_key" ON "corporate_approval_assignments" ("organizationId", "idempotencyKey");
 CREATE INDEX "corporate_approval_assignments_reviewer_queue_idx"
 ON "corporate_approval_assignments" ("organizationId", "reviewerId", "status", "createdAt");
 CREATE INDEX "corporate_approval_assignments_expense_history_idx"
