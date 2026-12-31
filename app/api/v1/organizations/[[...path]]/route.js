@@ -1495,18 +1495,69 @@ async function route(request, path) {
 
   let departments = [];
   let expenses = [];
-  if (["departments", "expenses", "approvals", "overview"].includes(resource)) {
-    [departments, expenses] = await Promise.all([
-      db.department.findMany({ where, orderBy: { name: "asc" } }),
-      db.expense.findMany({ where, include: { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, receipt: { select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } } }, orderBy: { createdAt: "desc" } }),
+  let expenseSummaryGroups = [];
+  let expensePage = { nextCursor: null, total: 0 };
+  const isExpenseList = resource === "expenses" || resource === "approvals";
+  if (isExpenseList || ["departments", "overview"].includes(resource)) {
+    const rawLimit = query.get("limit");
+    const limit = rawLimit === null ? 50 : Number(rawLimit);
+    if (isExpenseList && (!Number.isInteger(limit) || limit < 1 || limit > 100 || !/^\\d+$/.test(rawLimit ?? ""))) {
+      throw new ApiError(400, "INVALID_PAGE_SIZE", "Page size must be an integer between 1 and 100.");
+    }
+    const cursor = query.get("cursor");
+    if (isExpenseList && cursor && (cursor.length > 200 || !/^[A-Za-z0-9_-]+$/.test(cursor))) {
+      throw new ApiError(400, "INVALID_CURSOR", "The pagination cursor is invalid.");
+    }
+    const listWhere = { ...where };
+    if (isExpenseList && query.get("departmentId")) listWhere.departmentId = query.get("departmentId");
+    if (isExpenseList && status && status !== "all") {
+      if (resource === "approvals" && status === "pending") listWhere.status = { in: ["pending", "in_review"] };
+      else if (resource === "approvals" && status === "changes_requested") listWhere.status = "flagged";
+      else listWhere.status = status;
+    }
+    if (isExpenseList && q) {
+      listWhere.OR = ["id", "merchant", "category", "businessPurpose"].map((field) => ({
+        [field]: { contains: q, mode: "insensitive" },
+      }));
+    }
+    const cursorRecord = isExpenseList && cursor
+      ? await db.expense.findFirst({ where: { id: cursor, organizationId }, select: { id: true } })
+      : null;
+    if (isExpenseList && cursor && !cursorRecord) {
+      throw new ApiError(400, "INVALID_CURSOR", "The pagination cursor does not identify an expense in this organization.");
+    }
+    const expenseQuery = isExpenseList
+      ? db.expense.findMany({
+          where: listWhere,
+          include: { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, receipt: { select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } } },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: limit + 1,
+          ...(cursorRecord ? { cursor: { id: cursorRecord.id }, skip: 1 } : {}),
+        })
+      : resource === "overview"
+        ? db.expense.findMany({ where, include: { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, receipt: { select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } } }, orderBy: { createdAt: "desc" } })
+        : Promise.resolve([]);
+    const summaryQuery = isExpenseList
+      ? db.expense.groupBy({ by: ["status"], where: listWhere, _sum: { amountMinor: true }, _count: { id: true } })
+      : Promise.resolve([]);
+    [departments, expenses, expenseSummaryGroups] = await Promise.all([
+      ["departments", "overview"].includes(resource) ? db.department.findMany({ where, orderBy: { name: "asc" } }) : Promise.resolve([]),
+      expenseQuery,
+      summaryQuery,
     ]);
+    if (isExpenseList) {
+      const hasMore = expenses.length > limit;
+      if (hasMore) expenses = expenses.slice(0, limit);
+      const total = expenseSummaryGroups.reduce((count, group) => count + group._count.id, 0);
+      expensePage = { nextCursor: hasMore ? expenses[expenses.length - 1]?.id ?? null : null, total };
+    }
   }
   const meta = { currency, asOf: new Date() };
-  const page = (list) => ({ nextCursor: null, total: list.length });
+  const page = (value) => value;
   const q = query.get("q")?.toLowerCase();
   const status = query.get("status");
   const matches = (e, shown) =>
-    (!status || status === "all" || shown === status) &&
+    (!status || status === "all" || (resource === "approvals" && status === "pending" ? ["pending", "in_review"].includes(e.status) : resource === "approvals" && status === "changes_requested" ? e.status === "flagged" : shown === status)) &&
     (!query.get("departmentId") || e.departmentId === query.get("departmentId")) &&
     (!q || `${e.id} ${e.merchant} ${e.category} ${e.businessPurpose} ${e.department.name}`.toLowerCase().includes(q));
 
@@ -1594,27 +1645,37 @@ async function route(request, path) {
   }
   if (resource === "expenses") {
     const list = expenses.filter((e) => matches(e, e.status));
+    const countFor = (statuses) => expenseSummaryGroups
+      .filter((group) => statuses.includes(group.status))
+      .reduce((total, group) => total + group._count.id, 0);
+    const amountFor = (statuses) => expenseSummaryGroups
+      .filter((group) => statuses.includes(group.status))
+      .reduce((total, group) => total + (group._sum.amountMinor ?? 0n), 0n);
+    const submitted = amountFor(expenseSummaryGroups.map((group) => group.status));
+    if (submitted > BigInt(Number.MAX_SAFE_INTEGER)) throw new ApiError(422, "AMOUNT_OUT_OF_RANGE", "The requested aggregate exceeds the supported integer money range.");
     return {
-      data: list.map(expenseDto), page: page(list), meta,
+      data: list.map(expenseDto), page: page(expensePage), meta,
       summary: {
-        submittedMinor: sum(expenses),
-        pendingCount: expenses.filter((e) => e.status === "pending").length,
-        approvedCount: expenses.filter((e) => e.status === "approved").length,
-        flaggedCount: expenses.filter((e) => e.status === "flagged").length,
+        submittedMinor: Number(submitted),
+        pendingCount: countFor(["pending", "in_review"]),
+        approvedCount: countFor(["approved"]),
+        flaggedCount: countFor(["flagged"]),
       },
     };
   }
   if (resource === "approvals") {
     const all = expenses.map((e) => approvalDto(e));
     const list = all.filter((a, i) => matches(expenses[i], a.status));
-    const pending = expenses.filter((e) => ["pending", "in_review"].includes(e.status));
+    const pendingCount = expenseSummaryGroups.filter((group) => ["pending", "in_review"].includes(group.status)).reduce((total, group) => total + group._count.id, 0);
+    const pendingAmount = expenseSummaryGroups.filter((group) => ["pending", "in_review"].includes(group.status)).reduce((total, group) => total + (group._sum.amountMinor ?? 0n), 0n);
+    if (pendingAmount > BigInt(Number.MAX_SAFE_INTEGER)) throw new ApiError(422, "AMOUNT_OUT_OF_RANGE", "The requested aggregate exceeds the supported integer money range.");
     return {
-      data: list, page: page(list), meta: { generatedAt: new Date() },
+      data: list, page: page(expensePage), meta: { generatedAt: new Date() },
       summary: {
-        pendingCount: pending.length,
-        pendingAmount: { amountMinor: sum(pending), currency },
-        approvedCount: expenses.filter((e) => e.status === "approved").length,
-        flaggedPendingCount: expenses.filter((e) => e.status === "flagged").length,
+        pendingCount,
+        pendingAmount: { amountMinor: Number(pendingAmount), currency },
+        approvedCount: expenseSummaryGroups.filter((group) => group.status === "approved").reduce((total, group) => total + group._count.id, 0),
+        flaggedPendingCount: expenseSummaryGroups.filter((group) => group.status === "flagged").reduce((total, group) => total + group._count.id, 0),
       },
     };
   }
