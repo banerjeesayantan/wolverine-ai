@@ -382,7 +382,7 @@ async function route(request, path) {
     }
     const from = query.get("from");
     const to = query.get("to");
-    const validDate = (value) => /^\\d{4}-\\d{2}-\\d{2}$/.test(value || "") && !Number.isNaN(Date.parse(`${value}T00:00:00.000Z`)) && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
+    const validDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value || "") && !Number.isNaN(Date.parse(`${value}T00:00:00.000Z`)) && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
     if (!validDate(from) || !validDate(to)) {
       throw new ApiError(400, "INVALID_REPORT_PERIOD", "Provide from and to as valid YYYY-MM-DD calendar dates.");
     }
@@ -615,7 +615,7 @@ async function route(request, path) {
     const file = form.get("file");
     const { buffer, mimeType } = await validateReceiptUpload(file);
     const suppliedName = typeof file.name === "string" ? file.name : "receipt";
-    const fileName = suppliedName.replace(/[\\/\\r\\n\\0]/g, "_").slice(0, 180) || "receipt";
+    const fileName = suppliedName.replace(/[\/\r\n\0]/g, "_").slice(0, 180) || "receipt";
     const sha256 = createHash("sha256").update(buffer).digest("hex");
     const receipt = await db.corporateExpenseReceipt.create({ data: {
       organizationId, expenseId: id, uploadedById: user.id, fileName,
@@ -629,7 +629,7 @@ async function route(request, path) {
       select: { fileName: true, contentType: true, data: true, sha256: true },
     });
     if (!receipt) throw new ApiError(404, "RECEIPT_NOT_FOUND", "No receipt is attached to this expense.");
-    const safeName = receipt.fileName.replace(/["\\\\\r\n]/g, "_");
+    const safeName = receipt.fileName.replace(/["\\\r\n]/g, "_");
     return new Response(new Uint8Array(receipt.data), { status: 200, headers: {
       ...Object.fromEntries(corsHeaders(request).entries()),
       "Content-Type": receipt.contentType,
