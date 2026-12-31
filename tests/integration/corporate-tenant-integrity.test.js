@@ -154,6 +154,48 @@ describe("corporate tenant integrity constraints", () => {
     });
   });
 
+  it("allows an active same-tenant approver assignment and rejects cross-tenant reviewers", async () => {
+    await fixture(async (client, ids) => {
+      const reviewerId = randomUUID();
+      await client.query(
+        'INSERT INTO "users" ("id","clerkUserId","email","updatedAt") VALUES ($1,$2,$3,NOW())',
+        [reviewerId, `reviewer-${reviewerId}`, `reviewer-${reviewerId}@example.test`],
+      );
+      await client.query(
+        'INSERT INTO "organization_members" ("id","organizationId","userId","role","status","updatedAt") VALUES ($1,$2,$3,\'APPROVER\',\'ACTIVE\',NOW())',
+        [randomUUID(), ids.orgA, reviewerId],
+      );
+      const expenseId = randomUUID();
+      await client.query(
+        `INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,'Merchant','Travel','Client visit',NOW(),'USD',1000,$5,NOW())`,
+        [expenseId, ids.orgA, ids.deptA, ids.userA, randomUUID()],
+      );
+      const assignmentId = randomUUID();
+      await client.query(
+        'INSERT INTO "corporate_approval_assignments" ("id","organizationId","expenseId","reviewerId","assignedById","status","reason","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,$5,\'ACTIVE\',\'Initial assignment\',$6,NOW())',
+        [assignmentId, ids.orgA, expenseId, reviewerId, ids.userA, randomUUID()],
+      );
+      const saved = await client.query('SELECT "reviewerId","status" FROM "corporate_approval_assignments" WHERE "id"=$1', [assignmentId]);
+      expect(saved.rows[0]).toEqual({ reviewerId, status: "ACTIVE" });
+
+      await client.query("SAVEPOINT reviewer_tenant_check");
+      try {
+        await client.query(
+          'INSERT INTO "corporate_approval_assignments" ("id","organizationId","expenseId","reviewerId","assignedById","status","reason","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,$5,\'ACTIVE\',\'Cross tenant\',$6,NOW())',
+          [randomUUID(), ids.orgA, expenseId, ids.userB, ids.userA, randomUUID()],
+        );
+        throw new Error("Expected approval assignment tenant guard to reject cross-tenant reviewer");
+      } catch (error) {
+        if (error.message?.startsWith("Expected approval assignment")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/eligible organization member/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT reviewer_tenant_check");
+        await client.query("RELEASE SAVEPOINT reviewer_tenant_check");
+      }
+    });
+  });
+
   it("stores private receipts only for an expense and uploader in the same active tenant", async () => {
     await fixture(async (client, ids) => {
       const expenseId = randomUUID();
