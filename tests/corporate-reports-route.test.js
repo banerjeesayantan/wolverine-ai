@@ -23,7 +23,7 @@ vi.mock("@/lib/email/send-email", () => ({
   sendEmail: vi.fn(),
 }));
 
-import { GET } from "@/app/api/v1/organizations/[[...path]]/route";
+import { GET, POST } from "@/app/api/v1/organizations/[[...path]]/route";
 
 const organizationId = "org-report-test";
 const user = { id: "user-report-test", email: "finance@example.test" };
@@ -62,6 +62,37 @@ describe("corporate reporting route authorization and period validation", () => 
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: { code: "REPORT_PERIOD_TOO_LARGE" } });
     expect(mocks.groupBy).not.toHaveBeenCalled();
+  });
+
+  it("rejects a viewer attempting to change organization settings before opening a transaction", async () => {
+    mocks.findMembership.mockResolvedValue({
+      role: "VIEWER",
+      organization: { id: organizationId, currency: "USD", timezone: "UTC" },
+    });
+    const settingsContext = { params: Promise.resolve({ path: [organizationId, "settings"] }) };
+    const settingsRequest = new Request(
+      `http://localhost/api/v1/organizations/${organizationId}/settings`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": "settings-viewer-test" },
+        body: JSON.stringify({
+          name: "Example Workspace",
+          currency: "USD",
+          timezone: "UTC",
+          fiscalYearStartMonth: 1,
+          expectedVersion: 1,
+          reason: "Test authorization boundary",
+        }),
+      },
+    );
+
+    const response = await POST(settingsRequest, settingsContext);
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
+    expect(mocks.findMembership).toHaveBeenCalledWith(expect.objectContaining({
+      where: { organizationId, userId: user.id, status: "ACTIVE" },
+    }));
   });
 
   it("scopes aggregate queries to the authorized organization and base currency", async () => {
