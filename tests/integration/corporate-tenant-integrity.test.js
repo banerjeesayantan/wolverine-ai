@@ -154,6 +154,39 @@ describe("corporate tenant integrity constraints", () => {
     });
   });
 
+  it("stores private receipts only for an expense and uploader in the same active tenant", async () => {
+    await fixture(async (client, ids) => {
+      const expenseId = randomUUID();
+      await client.query(
+        `INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,'Merchant','Travel','Client visit',NOW(),'USD',1000,$5,NOW())`,
+        [expenseId, ids.orgA, ids.deptA, ids.userA, randomUUID()],
+      );
+      const receiptId = randomUUID();
+      await client.query(
+        'INSERT INTO "corporate_expense_receipts" ("id","organizationId","expenseId","uploadedById","fileName","contentType","sizeBytes","sha256","data","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())',
+        [receiptId, ids.orgA, expenseId, ids.userA, "receipt.png", "image/png", 8, "a".repeat(64), Buffer.from("89504e470d0a1a0a", "hex")],
+      );
+      const stored = await client.query('SELECT "sizeBytes","contentType" FROM "corporate_expense_receipts" WHERE "id"=$1', [receiptId]);
+      expect(stored.rows[0]).toEqual({ sizeBytes: 8, contentType: "image/png" });
+
+      await client.query("SAVEPOINT receipt_tenant_check");
+      try {
+        await client.query(
+          'INSERT INTO "corporate_expense_receipts" ("id","organizationId","expenseId","uploadedById","fileName","contentType","sizeBytes","sha256","data","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())',
+          [randomUUID(), ids.orgB, expenseId, ids.userB, "cross-tenant.png", "image/png", 8, "b".repeat(64), Buffer.from("89504e470d0a1a0a", "hex")],
+        );
+        throw new Error("Expected receipt tenant trigger to reject cross-tenant data");
+      } catch (error) {
+        if (error.message?.startsWith("Expected receipt tenant")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/same organization/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT receipt_tenant_check");
+        await client.query("RELEASE SAVEPOINT receipt_tenant_check");
+      }
+    });
+  });
+
   it("allows an expense policy managed by an active member of the organization", async () => {
     await fixture(async (c, ids) => {
       await c.query(
