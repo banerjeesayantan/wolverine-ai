@@ -1218,7 +1218,7 @@ async function route(request, path) {
       update: { budgetMinor: BigInt(data.budgetMinor) },
       create: { ...data, budgetMinor: BigInt(data.budgetMinor), organizationId },
     });
-    return { data: { ...saved, budgetMinor: Number(saved.budgetMinor) } };
+    return { data: { ...saved, budgetMinor: minorDto(saved.budgetMinor) } };
   }
 
 
@@ -2035,7 +2035,7 @@ async function route(request, path) {
   }
 
   if (resource === "departments") {
-    return { data: departments.map((d) => ({ ...d, budgetMinor: Number(d.budgetMinor) })), meta };
+    return { data: departments.map((d) => ({ ...d, budgetMinor: minorDto(d.budgetMinor) })), meta };
   }
   if (resource === "expenses") {
     const list = expenses.filter((e) => matches(e, e.status));
@@ -2103,12 +2103,12 @@ async function route(request, path) {
       },
       departments: departments.map((d) => {
         const used = sum(approved.filter((e) => e.departmentId === d.id));
-        return { departmentId: d.id, name: d.name, allocatedBudget: money(Number(d.budgetMinor)), spentAmount: money(used), utilizationPercent: pct(used, Number(d.budgetMinor)) };
+        return { departmentId: d.id, name: d.name, allocatedBudget: money(minorDto(d.budgetMinor)), spentAmount: money(used), utilizationPercent: pct(used, minorDto(d.budgetMinor)) };
       }),
       recentExpenses: expenses.filter((e) => filter === "all" || e.status === filter).slice(0, limit).map((e) => ({
         expenseId: e.id, employee: { userId: e.employeeId, displayName: e.employee?.name || e.employee?.email || "Workspace member" },
         department: { departmentId: e.departmentId, name: e.department.name },
-        category: e.category, submittedAt: e.createdAt, amount: money(Number(e.amountMinor)), status: e.status,
+        category: e.category, submittedAt: e.createdAt, amount: money(minorDto(e.amountMinor)), status: e.status,
       })),
     };
   }
