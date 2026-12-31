@@ -133,7 +133,7 @@ Each plan records its organization, fiscal year, period, currency, total, lifecy
 | Approvals | Approval request, policy/routing, reviewer assignment, delegation, decision history | Partial: expense queue, single-reviewer assignment/delegation, and immutable assignment history exist; multi-step threshold policies and automatic routing remain |
 | Notifications | Notification preferences, delivery state, read state, event source | Not implemented |
 | AI Personal Assistant | Organization-scoped tools, evidence snapshots, agent runs, approvals | Existing personal-finance agent runtime is not yet exposed as a corporate tenant API |
-| Reports & Analytics | Versioned report definitions, period snapshots, exports, currency-safe aggregates | Not implemented as a corporate API |
+| Reports & Analytics | Organization-scoped period aggregates and spend breakdowns | Implemented read-only reports for overview, department, project, vendor, and category spend; durable snapshots and exports remain future work |
 | Financial Insights | Evidence-backed insight records and provenance | Personal-finance insights exist; corporate organization-scoped insight API is not implemented |
 | Departments | Department, cost center, manager, allocation, status | Partial: name and budget only |
 | Team & Access | Organization members, invitations, roles, permission checks | Partial: membership persistence and role checks exist; invitation and member-management endpoints are implemented; authenticated end-to-end tests remain pending |
@@ -198,3 +198,21 @@ A project can have one budget per fiscal year. Project budgets use integer minor
 - Verify that one tenant cannot read, mutate, enumerate, or infer another tenant's resources.
 - Verify currency consistency, integer-minor-unit arithmetic, period boundaries, idempotent retries, optimistic concurrency, and audit immutability.
 - Never report a page as live until its endpoint, persistence, authorization, and end-to-end journey are verified.
+
+## Corporate reporting API
+
+Reporting is available through read-only endpoints under `/api/v1/organizations/:organizationId/reports`. Every request requires an active organization membership; every database aggregation includes the authorized organization ID and the organization's current base currency. Reports do not read personal-finance accounts or transactions.
+
+All report endpoints require both `from` and `to` query parameters in strict `YYYY-MM-DD` format. The range is inclusive and interpreted as UTC calendar dates. The maximum range is 24 months. Responses include the requested period, UTC boundaries, organization currency, and generation timestamp. Amounts are integer minor units; no floating-point money arithmetic or foreign-exchange conversion is performed.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/organizations/:organizationId/reports/overview?from=YYYY-MM-DD&to=YYYY-MM-DD` | Actual, committed, rejected, and other totals with expense counts |
+| GET | `/api/v1/organizations/:organizationId/reports/department-spend?from=...&to=...` | Spend breakdown by organization department |
+| GET | `/api/v1/organizations/:organizationId/reports/project-spend?from=...&to=...` | Spend breakdown by attributed project; expenses without a project are excluded |
+| GET | `/api/v1/organizations/:organizationId/reports/vendor-spend?from=...&to=...` | Spend breakdown by attributed vendor; expenses without a vendor are excluded |
+| GET | `/api/v1/organizations/:organizationId/reports/category-spend?from=...&to=...` | Spend breakdown by expense category |
+
+Status semantics are consistent across reports: approved expenses are actuals; pending, in-review, and flagged expenses are commitments; rejected expenses are reported separately and excluded from actual/committed totals. Unknown future statuses are isolated in an `other` bucket. Project and department reports are alternate views of the same expense ledger and must never be added together to produce organization-wide spend. Vendor default currency is metadata only and does not trigger FX conversion.
+
+These endpoints are live ledger aggregations, not persisted report snapshots. Scheduled snapshots, report definitions, export jobs/CSV delivery, and evidence-backed financial insights are not implemented by this milestone. The API rejects invalid or oversized date ranges rather than silently broadening them.
