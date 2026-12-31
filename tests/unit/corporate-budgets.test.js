@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { budgetAllocationTotal, safeMinorNumber, stableJson, summarizeBudgetUsage } from "@/lib/corporate/budgets";
+import { summarizeProjectBudgetUsage } from "@/lib/corporate/project-budgets";
 
 describe("corporate budget invariants", () => {
   it("compares persisted JSON snapshots independently of object key ordering", () => {
@@ -78,5 +79,34 @@ describe("budget usage allocation boundaries", () => {
       departmentId: "engineering", allocatedMinor: 20_000n,
       actualMinor: 0n, committedMinor: 0n, remainingMinor: 20_000n,
     });
+  });
+});
+
+describe("corporate project budget performance", () => {
+  it("calculates actuals, commitments, and remaining budget with exact minor units", () => {
+    const usage = summarizeProjectBudgetUsage(100_000n, [
+      { amountMinor: 32_500n, status: "approved" },
+      { amountMinor: 12_000n, status: "pending" },
+      { amountMinor: 3_500n, status: "in_review" },
+      { amountMinor: 1_000n, status: "flagged" },
+      { amountMinor: 9_000n, status: "rejected" },
+    ]);
+    expect(usage).toEqual({
+      actualMinor: 32_500n, committedMinor: 16_500n,
+      remainingMinor: 51_000n, utilizationPercent: 32.5, expenseCount: 5,
+    });
+  });
+
+  it("keeps overspend visible instead of clamping remaining budget to zero", () => {
+    const usage = summarizeProjectBudgetUsage(10_000n, [
+      { amountMinor: 8_000n, status: "approved" },
+      { amountMinor: 4_000n, status: "pending" },
+    ]);
+    expect(usage.remainingMinor).toBe(-2_000n);
+    expect(usage.utilizationPercent).toBe(80);
+  });
+
+  it("rejects non-positive project budget totals", () => {
+    expect(() => summarizeProjectBudgetUsage(0n, [])).toThrow(RangeError);
   });
 });
