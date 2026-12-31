@@ -178,7 +178,7 @@ describe("corporate tenant integrity constraints", () => {
       await client.query("SAVEPOINT project_tenant_check");
       try {
         await client.query(
-          'INSERT INTO "corporate_projects" ("id","organizationId","departmentId","ownerId","code","name","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,NOW())',
+          'INSERT INTO "corporate_projects" ("id","organizationId","departmentId","ownerId","code","name","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())',
           [randomUUID(), ids.orgA, ids.deptB, ids.userA, "CROSS-DEPT", "Invalid project", randomUUID()],
         );
         throw new Error("Expected project tenant guard to reject a foreign department");
@@ -196,7 +196,7 @@ describe("corporate tenant integrity constraints", () => {
   it("enforces project budget and expense project tenant boundaries", async () => {
     await fixture(async (client, ids) => {
       await client.query(
-        'INSERT INTO "corporate_projects" ("id","organizationId","departmentId","ownerId","code","name","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,NOW())',
+        'INSERT INTO "corporate_projects" ("id","organizationId","departmentId","ownerId","code","name","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())',
         [ids.projectA, ids.orgA, ids.deptA, ids.userA, "PROJ-B", "Project Budget Test", randomUUID()],
       );
       const foreignProjectId = randomUUID();
