@@ -647,7 +647,8 @@ async function route(request, path) {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${project.id}))`;
       const replay = await tx.corporateProjectBudget.findUnique({ where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } });
       if (replay) {
-        if (replay.projectId !== project.id || replay.fiscalYear !== data.fiscalYear || replay.totalMinor !== BigInt(data.totalMinor) || replay.periodStart.getTime() !== data.periodStart.getTime() || replay.periodEnd.getTime() !== data.periodEnd.getTime()) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different project budget.");
+        const expectedReason = data.reason || "Initial project budget";
+        if (replay.projectId !== project.id || replay.fiscalYear !== data.fiscalYear || replay.totalMinor !== BigInt(data.totalMinor) || replay.periodStart.getTime() !== data.periodStart.getTime() || replay.periodEnd.getTime() !== data.periodEnd.getTime() || replay.revisions[0]?.reason !== expectedReason) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different project budget.");
         return replay;
       }
       const existing = await tx.corporateProjectBudget.findUnique({ where: { projectId_fiscalYear: { projectId: project.id, fiscalYear: data.fiscalYear } }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } });
@@ -670,7 +671,8 @@ async function route(request, path) {
       if (!current) throw new ApiError(404, "NOT_FOUND", "Project budget not found.");
       if (current.revisions.length) {
         const prior = current.revisions[0];
-        if (prior.action !== "REVISE" || prior.reason !== data.reason || prior.totalMinor !== BigInt(data.totalMinor)) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was used for a different project budget revision.");
+        const expectedSnapshot = { fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, status: "DRAFT" };
+        if (prior.action !== "REVISE" || prior.reason !== data.reason || JSON.stringify(stableJson(prior.snapshot)) !== JSON.stringify(stableJson(expectedSnapshot))) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was used for a different project budget revision.");
         return tx.corporateProjectBudget.findUnique({ where: { id }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } });
       }
       if (current.status !== "DRAFT") throw new ApiError(409, "INVALID_PROJECT_BUDGET_STATE", "Only draft project budgets can be revised.");
@@ -1076,10 +1078,11 @@ async function route(request, path) {
     return id ? { data: corporateProjectDto(hydrated[0]) } : { data: hydrated.map(corporateProjectDto), meta };
   }
   if (resource === "project-budgets") {
-    const budgets = await db.corporateProjectBudget.findMany({ where: { organizationId, ...(id ? { id } : {}), ...(query.get("projectId") ? { projectId: query.get("projectId") } : {}) }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } }, orderBy: [{ fiscalYear: "desc" }, { createdAt: "desc" }], take: 100 });
+    const budgets = await db.corporateProjectBudget.findMany({ where: { organizationId, ...(id ? { id } : {}), ...(query.get("projectId") ? { projectId: query.get("projectId") } : {}) }, include: { revisions: { orderBy: { version: "desc" }, ...(id ? { take: 100 } : { take: 1 }) } }, orderBy: [{ fiscalYear: "desc" }, { createdAt: "desc" }], take: 100 });
     if (id && !budgets.length) throw new ApiError(404, "NOT_FOUND", "Project budget not found.");
     const data = await Promise.all(budgets.map(async b => projectBudgetDto({ ...b, performance: await loadProjectBudgetUsage(b) })));
-    return id ? { data: data[0] } : { data, meta };
+    if (id) return { data: data[0], revisions: budgets[0].revisions.map(revision => ({ version: revision.version, action: revision.action, totalMinor: minorDto(revision.totalMinor), snapshot: revision.snapshot, reason: revision.reason, actorId: revision.actorId, createdAt: revision.createdAt })) };
+    return { data, meta };
   }
 
   if (resource === "budgets" && id) {
