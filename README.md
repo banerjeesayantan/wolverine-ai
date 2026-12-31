@@ -24,7 +24,7 @@ Wolverine AI started from the open-source [AI Finance Platform](https://github.c
 - **Every query is scoped to the signed-in user.** Server actions start with `requireUser()` (enforced by a test that fails if one doesn't), and ownership of every referenced account/transaction is verified inside the database transaction.
 - **Atomic money movement.** Balance changes are atomic increments in the same DB transaction as the ledger change and its audit record.
 
-See [docs/architecture.md](docs/architecture.md).
+See [docs/architecture.md](docs/architecture.md) for the existing application architecture and [docs/corporate-finance-backend-contract.md](docs/corporate-finance-backend-contract.md) for the separate Corporate Finance API contract, implemented endpoint coverage, frontend mapping, and backend roadmap.
 
 ## Run locally (Windows, macOS, Linux)
 
