@@ -364,6 +364,7 @@ model CorporateIntegrationEvent {
   @@unique([integrationId, version])
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, integrationId, createdAt])
+  @@index([organizationId, createdAt])
   @@map("corporate_integration_events")
 }
 
@@ -505,6 +506,7 @@ model ExpenseEvent {
   createdAt      DateTime @default(now())
 
   @@unique([expenseId, idempotencyKey])
+  @@index([expenseId, createdAt])
 }
 
 
@@ -693,6 +695,7 @@ model CorporateApprovalAssignment {
 
   @@index([organizationId, reviewerId, status, createdAt])
   @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, createdAt])
   @@index([expenseId, createdAt])
   @@map("corporate_approval_assignments")
 }
