@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { createHash, randomBytes } from "node:crypto";
 import { db } from "@/lib/prisma";
 import { requireApiUser } from "@/lib/auth/require-api-user";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { toSafeError, UnauthorizedError } from "@/lib/errors";
-import { canManageDepartments, canSubmitExpenses, canDecideExpenses } from "@/lib/corporate/permissions";
+import { canManageDepartments, canManageMembers, canSubmitExpenses, canDecideExpenses } from "@/lib/corporate/permissions";
+import { sendEmail } from "@/lib/email/send-email";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
@@ -30,6 +32,8 @@ const expenseInput = z.object({
   departmentId: text, merchant: text, category: text, businessPurpose: text,
   expenseDate: z.coerce.date(), amountMinor: minor,
 });
+const invitationInput = z.object({ email: z.string().trim().email().max(320), role: z.enum(["ADMIN", "FINANCE_MANAGER", "APPROVER", "EMPLOYEE", "VIEWER"]) });
+const memberRoleInput = z.object({ role: z.enum(["ADMIN", "FINANCE_MANAGER", "APPROVER", "EMPLOYEE", "VIEWER"]) });
 const reviewInput = z.object({
   decision: z.enum(["approve", "reject", "request_changes"]),
   reason: z.string().trim().max(500),
@@ -110,28 +114,64 @@ async function route(request, path) {
   const write = request.method === "POST";
   if (write) await enforceRateLimit(clerkUserId);
 
-  // Preserve the legacy owner workspace while recording explicit membership for every access.
-  const legacyOrganization = await db.organization.upsert({
-    where: { ownerId: user.id },
-    update: {},
-    create: { ownerId: user.id, name: `${user.name || "My"} workspace`, currency: user.baseCurrency },
-  });
-  await db.organizationMember.upsert({
-    where: { organizationId_userId: { organizationId: legacyOrganization.id, userId: user.id } },
-    update: { role: "OWNER", status: "ACTIVE" },
-    create: { organizationId: legacyOrganization.id, userId: user.id, role: "OWNER", status: "ACTIVE" },
-  });
-
-  const memberships = await db.organizationMember.findMany({
-    where: { userId: user.id, status: "ACTIVE" },
-    include: { organization: true },
-    orderBy: { createdAt: "asc" },
-  });
   const [organizationId, resource, id, action] = path;
+
+  // Invitation acceptance is authenticated and email-bound; the raw token is never stored.
+  if (organizationId === "invitations" && resource === "accept" && id && write) {
+    const tokenHash = createHash("sha256").update(id).digest("hex");
+    const now = new Date();
+    const accepted = await db.$transaction(async (tx) => {
+      const invitation = await tx.organizationInvitation.findUnique({
+        where: { tokenHash },
+        include: { organization: true },
+      });
+      if (!invitation || invitation.revokedAt || invitation.acceptedAt || invitation.expiresAt <= now) {
+        throw new ApiError(410, "INVITATION_INVALID", "This invitation is no longer valid.");
+      }
+      if (invitation.email.toLowerCase() !== user.email.toLowerCase()) {
+        throw new ApiError(403, "INVITATION_EMAIL_MISMATCH", "Sign in with the email address this invitation was sent to.");
+      }
+      const claimed = await tx.organizationInvitation.updateMany({
+        where: { id: invitation.id, acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
+        data: { acceptedAt: now },
+      });
+      if (claimed.count !== 1) throw new ApiError(409, "INVITATION_ALREADY_USED", "This invitation has already been used.");
+      const membership = await tx.organizationMember.upsert({
+        where: { organizationId_userId: { organizationId: invitation.organizationId, userId: user.id } },
+        update: { role: invitation.role, status: "ACTIVE", joinedAt: now },
+        create: { organizationId: invitation.organizationId, userId: user.id, role: invitation.role, status: "ACTIVE", joinedAt: now },
+      });
+      return { organization: invitation.organization, membership };
+    });
+    return { data: { organizationId: accepted.organization.id, organizationName: accepted.organization.name, role: accepted.membership.role } };
+  }
+
+  // Workspace creation happens only when the signed-in user explicitly discovers workspaces.
+  // It is not run for invite acceptance or for requests to another organization's resources.
   if (!organizationId) {
+    if (request.method !== "GET") throw new ApiError(404, "NOT_FOUND", "Unknown endpoint.");
+    const legacyOrganization = await db.organization.upsert({
+      where: { ownerId: user.id },
+      update: {},
+      create: { ownerId: user.id, name: `${user.name || "My"} workspace`, currency: user.baseCurrency },
+    });
+    await db.organizationMember.upsert({
+      where: { organizationId_userId: { organizationId: legacyOrganization.id, userId: user.id } },
+      update: {},
+      create: { organizationId: legacyOrganization.id, userId: user.id, role: "OWNER", status: "ACTIVE" },
+    });
+    const memberships = await db.organizationMember.findMany({
+      where: { userId: user.id, status: "ACTIVE" },
+      include: { organization: true },
+      orderBy: { createdAt: "asc" },
+    });
     return { data: memberships.map(({ organization: org, role }) => ({ id: org.id, name: org.name, currency: org.currency, role })) };
   }
-  const membership = memberships.find((item) => item.organizationId === organizationId);
+
+  const membership = await db.organizationMember.findFirst({
+    where: { organizationId, userId: user.id, status: "ACTIVE" },
+    include: { organization: true },
+  });
   if (!membership) throw new ApiError(403, "FORBIDDEN", "You do not have access to this organization.");
   const organization = membership.organization;
   const role = membership.role;
@@ -139,6 +179,96 @@ async function route(request, path) {
   const where = { organizationId };
   const currency = organization.currency;
   const query = new URL(request.url).searchParams;
+
+  if (resource === "members" && !write) {
+    const members = await db.organizationMember.findMany({
+      where: { organizationId },
+      include: { user: { select: { id: true, name: true, email: true, imageUrl: true } } },
+      orderBy: [{ role: "asc" }, { createdAt: "asc" }],
+    });
+    return { data: members.map((member) => ({
+      id: member.id, userId: member.userId, name: member.user.name, email: member.user.email,
+      imageUrl: member.user.imageUrl, role: member.role, status: member.status,
+      joinedAt: member.joinedAt, createdAt: member.createdAt,
+    })) };
+  }
+
+  if (resource === "invitations" && !write) {
+    if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot view invitations.");
+    const invitations = await db.organizationInvitation.findMany({
+      where: { organizationId },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, email: true, role: true, expiresAt: true, acceptedAt: true, revokedAt: true, createdAt: true },
+    });
+    return { data: invitations };
+  }
+
+  if (write && resource === "invitations" && !id) {
+    if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot invite members.");
+    const data = invitationInput.parse(await request.json());
+    if (data.role === "ADMIN" && role !== "OWNER") {
+      throw new ApiError(403, "FORBIDDEN", "Only an organization owner can invite an administrator.");
+    }
+    const email = data.email.toLowerCase();
+    const existingUser = await db.user.findUnique({ where: { email } });
+    if (existingUser) {
+      const existingMembership = await db.organizationMember.findUnique({
+        where: { organizationId_userId: { organizationId, userId: existingUser.id } },
+      });
+      if (existingMembership?.status === "ACTIVE") throw new ApiError(409, "ALREADY_A_MEMBER", "This person is already an active organization member.");
+    }
+    const frontendOrigin = process.env.FRONTEND_ORIGIN;
+    if (!frontendOrigin && process.env.NODE_ENV === "production") {
+      throw new ApiError(503, "INVITATION_DELIVERY_UNAVAILABLE", "The corporate frontend origin is not configured.");
+    }
+    const rawToken = randomBytes(32).toString("base64url");
+    const tokenHash = createHash("sha256").update(rawToken).digest("hex");
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const invitation = await db.organizationInvitation.create({
+      data: { organizationId, email, role: data.role, tokenHash, invitedById: user.id, expiresAt },
+    });
+    const origin = frontendOrigin || "http://localhost:3001";
+    const acceptUrl = `${origin.replace(/\/$/, "")}/invitations/accept?token=${encodeURIComponent(rawToken)}`;
+    const delivery = await sendEmail({
+      to: email,
+      subject: `Invitation to join ${organization.name} on Wolverine`,
+      text: `You have been invited to join ${organization.name} as ${data.role.replaceAll("_", " ").toLowerCase()}. Sign in with this email address and accept the invitation: ${acceptUrl}\n\nThis invitation expires in 7 days. If you were not expecting it, you can ignore this email.`,
+    });
+    if (!delivery.success) {
+      await db.organizationInvitation.update({ where: { id: invitation.id }, data: { revokedAt: new Date() } });
+      throw new ApiError(503, "INVITATION_DELIVERY_FAILED", "The invitation could not be delivered. Check email configuration and try again.");
+    }
+    return { data: { id: invitation.id, email, role: invitation.role, expiresAt, delivery: "sent" } };
+  }
+
+  if (write && resource === "invitations" && id && action === "revoke") {
+    if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot revoke invitations.");
+    const result = await db.organizationInvitation.updateMany({
+      where: { id, organizationId, acceptedAt: null, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    if (!result.count) throw new ApiError(404, "NOT_FOUND", "Pending invitation not found.");
+    return { data: { id, revoked: true } };
+  }
+
+  if (write && resource === "members" && id && action === "role") {
+    if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage members.");
+    const data = memberRoleInput.parse(await request.json());
+    if (data.role === "ADMIN" && role !== "OWNER") throw new ApiError(403, "FORBIDDEN", "Only an organization owner can assign the administrator role.");
+    const target = await db.organizationMember.findFirst({ where: { id, organizationId } });
+    if (!target || target.role === "OWNER") throw new ApiError(404, "NOT_FOUND", "Editable organization member not found.");
+    const updated = await db.organizationMember.update({ where: { id }, data: { role: data.role } });
+    return { data: { id: updated.id, role: updated.role, status: updated.status } };
+  }
+
+  if (write && resource === "members" && id && action === "suspend") {
+    if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage members.");
+    const target = await db.organizationMember.findFirst({ where: { id, organizationId } });
+    if (!target || target.role === "OWNER") throw new ApiError(404, "NOT_FOUND", "Suspendable organization member not found.");
+    if (target.userId === user.id) throw new ApiError(409, "SELF_SUSPENSION_BLOCKED", "You cannot suspend your own organization access.");
+    const updated = await db.organizationMember.update({ where: { id }, data: { status: "SUSPENDED" } });
+    return { data: { id: updated.id, status: updated.status } };
+  }
 
   if (write && resource === "departments") {
     if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage department allocations.");
