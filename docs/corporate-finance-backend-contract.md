@@ -20,6 +20,10 @@ The corporate API must never fabricate a value to fill a frontend card. Missing 
 - Do not expose organization IDs as proof of access. Every request must re-check authorization.
 - The same-origin Clerk session fallback is retained for the original Wolverine app; the separate frontend must send a bearer token.
 
+
+
+Membership and invitation lifecycle mutations write append-only `CorporateMembershipEvent` records in the same database transaction as the underlying change. The feed includes invitation creation/acceptance/revocation, role changes, and member suspension under the `membership` resource filter. Event snapshots contain role/status metadata only: invitation tokens, token hashes, and invitee email addresses are never copied into the audit record. Repeated no-op role assignments and suspensions do not create duplicate lifecycle events. Delivery failures that revoke a newly created invitation are recorded as a revocation event with a non-sensitive cause code.
+
 ## API conventions
 
 - Base path: `/api/v1/organizations`
