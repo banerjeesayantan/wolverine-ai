@@ -200,6 +200,18 @@ The API exposes the snapshotted stage sequence and decision state in expense DTO
 6. **Intelligence:** bounded read-only organization reporting and a synchronous, capped CSV expense export are implemented. Persisted report definitions/snapshots, asynchronous export jobs, evidence-backed financial insights, and approved organization-scoped agent tools remain.
 7. **Frontend integration:** API contract parity, Clerk token provider, authenticated cross-origin E2E coverage, preview-environment verification, observability dashboards/alerts, and operational runbooks remain release work.
 
+## Authenticated corporate preview E2E
+
+A separate real-network E2E suite is available through `npm run test:e2e:corporate`. It does not mock Clerk or the API route. Configure these environment variables locally or in a protected CI environment (never commit token values):
+
+- `CORPORATE_E2E_BASE_URL`: deployed backend preview origin.
+- `CORPORATE_E2E_BEARER_TOKEN`: fresh Clerk session JWT for a real test user.
+- `CORPORATE_E2E_ORGANIZATION_ID`: organization the user actively belongs to.
+- `CORPORATE_E2E_FOREIGN_ORGANIZATION_ID`: a different organization the same user does not belong to.
+- `CORPORATE_E2E_FRONTEND_ORIGIN` (optional): expected frontend origin for the CORS preflight check.
+
+The suite verifies a successful authenticated overview read, cross-organization denial, invalid-token denial, missing-session denial, and optionally the configured CORS origin. It is intentionally skipped when required variables are absent; a skipped run is not evidence of authenticated production readiness. A fresh Clerk token and an actual preview deployment are required to complete this release gate.
+
 ## Release gates
 
 - Keep this API in preview until membership administration/invitations, comprehensive tenant-isolation tests, provider-specific integration adapters, and authenticated Clerk end-to-end tests are complete.
