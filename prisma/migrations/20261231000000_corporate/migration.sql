@@ -17,3 +17,8 @@ CREATE TABLE "ExpenseEvent" ("id" TEXT NOT NULL PRIMARY KEY, "expenseId" TEXT NO
 CREATE UNIQUE INDEX "ExpenseEvent_expenseId_idempotencyKey_key" ON "ExpenseEvent"("expenseId","idempotencyKey");
 
 ALTER TABLE "Expense" ADD CONSTRAINT "Expense_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+ALTER TABLE "Organization"
+  ADD COLUMN "currency" TEXT NOT NULL DEFAULT 'USD',
+  ADD COLUMN "timezone" TEXT NOT NULL DEFAULT 'UTC',
+  ADD COLUMN "fiscalYearStartMonth" INTEGER NOT NULL DEFAULT 1;
