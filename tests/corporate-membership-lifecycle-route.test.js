@@ -129,7 +129,6 @@ describe("corporate membership lifecycle route", () => {
     expect(mocks.updateMany).not.toHaveBeenCalled();
     expect(mocks.createEvent).not.toHaveBeenCalled();
   });
-});
   it("removes access without deleting membership history and records the reason", async () => {
     mocks.txFindFirst.mockResolvedValueOnce({ ...member, status: "ACTIVE" }).mockResolvedValueOnce({ ...member, status: "REMOVED" });
     mocks.activeAssignment.mockResolvedValue(null);
@@ -171,4 +170,4 @@ describe("corporate membership lifecycle route", () => {
     expect(await response.json()).toMatchObject({ error: { code: "MEMBER_HAS_ACTIVE_APPROVALS" } });
     expect(mocks.updateMany).not.toHaveBeenCalled();
   });
-
+});
