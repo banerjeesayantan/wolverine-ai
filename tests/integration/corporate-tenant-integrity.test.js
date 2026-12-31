@@ -11,7 +11,7 @@ async function fixture(run) {
     userA: randomUUID(), userB: randomUUID(),
     orgA: randomUUID(), orgB: randomUUID(),
     memberA: randomUUID(), memberB: randomUUID(),
-    deptA: randomUUID(), deptB: randomUUID(),
+    deptA: randomUUID(), deptA2: randomUUID(), deptB: randomUUID(),
     budgetA: randomUUID(), projectA: randomUUID(),
   };
   try {
@@ -30,8 +30,8 @@ async function fixture(run) {
       [ids.memberA, ids.orgA, ids.userA, ids.memberB, ids.orgB, ids.userB],
     );
     await client.query(
-      'INSERT INTO "Department" ("id", "organizationId", "name", "budgetMinor") VALUES ($1,$2,$3,100000),($4,$5,$6,100000)',
-      [ids.deptA, ids.orgA, "A Department", ids.deptB, ids.orgB, "B Department"],
+      'INSERT INTO "Department" ("id", "organizationId", "name", "budgetMinor") VALUES ($1,$2,$3,100000),($4,$5,$6,100000),($7,$8,$9,100000)',
+      [ids.deptA, ids.orgA, "A Department", ids.deptB, ids.orgB, "B Department", ids.deptA2, ids.orgA, "A Second Department"],
     );
     await client.query(
       `INSERT INTO "corporate_budget_plans" ("id","organizationId","name","fiscalYear","periodStart","periodEnd","currency","totalMinor","status","version","idempotencyKey","createdById","updatedAt") VALUES ($1,$2,$3,2027,NOW()-INTERVAL '1 day',NOW()+INTERVAL '1 year','USD',100000,'DRAFT',1,$4,$5,NOW())`,
@@ -250,7 +250,7 @@ describe("corporate tenant integrity constraints", () => {
       try {
         await client.query(
           'INSERT INTO "Expense" ("id","organizationId","departmentId","projectId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,$5,\'Vendor\',\'Travel\',\'Wrong project department\',NOW(),\'USD\',1000,$6,NOW())',
-          [randomUUID(), ids.orgA, ids.deptB, ids.projectA, ids.userA, randomUUID()],
+          [randomUUID(), ids.orgA, ids.deptA2, ids.projectA, ids.userA, randomUUID()],
         );
         throw new Error("Expected expense project guard to reject department mismatch");
       } catch (error) {
