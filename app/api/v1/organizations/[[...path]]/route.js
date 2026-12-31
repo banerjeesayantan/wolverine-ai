@@ -642,17 +642,16 @@ async function route(request, path) {
     if (!projectId) throw new ApiError(400, "PROJECT_ID_REQUIRED", "The projectId query parameter is required.");
     const project = await db.corporateProject.findFirst({ where: { id: projectId, organizationId }, select: { id: true, status: true } });
     if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "Project not found in this organization.");
-    if (project.status === "CANCELLED") throw new ApiError(409, "PROJECT_CANCELLED", "A cancelled project cannot receive a budget.");
     const result = await db.$transaction(async tx => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${project.id}))`;
       const currentProject = await tx.corporateProject.findFirst({ where: { id: project.id, organizationId }, select: { status: true } });
-      if (!currentProject || ["COMPLETED", "CANCELLED"].includes(currentProject.status)) throw new ApiError(409, "PROJECT_NOT_OPEN", "A completed or cancelled project cannot receive a new budget.");
       const replay = await tx.corporateProjectBudget.findUnique({ where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } });
       if (replay) {
         const expectedReason = data.reason || "Initial project budget";
         if (replay.projectId !== project.id || replay.fiscalYear !== data.fiscalYear || replay.totalMinor !== BigInt(data.totalMinor) || replay.periodStart.getTime() !== data.periodStart.getTime() || replay.periodEnd.getTime() !== data.periodEnd.getTime() || replay.revisions[0]?.reason !== expectedReason) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different project budget.");
         return replay;
       }
+      if (!currentProject || ["COMPLETED", "CANCELLED"].includes(currentProject.status)) throw new ApiError(409, "PROJECT_NOT_OPEN", "A completed or cancelled project cannot receive a new budget.");
       const existing = await tx.corporateProjectBudget.findUnique({ where: { projectId_fiscalYear: { projectId: project.id, fiscalYear: data.fiscalYear } }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } });
       if (existing) throw new ApiError(409, "PROJECT_BUDGET_EXISTS", "A budget already exists for this project and fiscal year.");
       const budget = await tx.corporateProjectBudget.create({ data: { organizationId, projectId: project.id, fiscalYear: data.fiscalYear, periodStart: data.periodStart, periodEnd: data.periodEnd, currency, totalMinor: BigInt(data.totalMinor), idempotencyKey, createdById: user.id } });
