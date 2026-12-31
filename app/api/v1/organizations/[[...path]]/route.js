@@ -51,6 +51,13 @@ const budgetPlanInput = z.object({
   totalMinor: minor,
   allocations: z.array(budgetAllocationInput).max(500),
 });
+const approvalPolicyInput = z.object({
+  expectedVersion: z.number().int().nonnegative(),
+  stages: z.array(z.object({
+    requiredRole: z.enum(["APPROVER", "FINANCE_MANAGER"]),
+    label: z.string().trim().min(1).max(120),
+  })).min(1).max(5),
+});
 const expensePolicyInput = z.object({
   maxExpenseMinor: z.number().int().positive().max(1e13).nullable(),
   allowedCategories: z.array(z.string().trim().min(1).max(80)).max(100),
@@ -259,14 +266,14 @@ function approvalDto(e) {
   };
 }
 
-async function review(request, user, organizationId, expenseId) {
+async function review(request, user, organizationId, expenseId, role) {
   const body = reviewInput.parse(await request.json());
   const rawKey = body.idempotencyKey || request.headers.get("idempotency-key");
   const key = rawKey ? text.parse(rawKey) : null;
   const version = body.expectedVersion ?? body.version;
   if (!key || version === undefined) throw new ApiError(400, "INVALID_DECISION", "Version and idempotency key are required.");
   const where = { id: expenseId, organizationId };
-  const include = { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } } };
+  const include = { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } }, approvalSteps: { orderBy: { sequence: "asc" } } };
   return db.$transaction(async (tx) => {
     if (!(await tx.expense.findFirst({ where }))) throw new ApiError(404, "NOT_FOUND", "Expense not found.");
     let event = await tx.expenseEvent.findUnique({ where: { expenseId_idempotencyKey: { expenseId, idempotencyKey: key } } });
@@ -276,13 +283,43 @@ async function review(request, user, organizationId, expenseId) {
     if (!event) {
       const assignment = await tx.corporateApprovalAssignment.findFirst({ where: { expenseId, organizationId, status: "ACTIVE" } });
       if (assignment && assignment.reviewerId !== user.id) throw new ApiError(403, "NOT_ASSIGNED_REVIEWER", "Only the currently assigned reviewer may decide this expense. Ask an organization administrator to reassign it.");
+      const activeStep = await tx.corporateExpenseApprovalStep.findFirst({
+        where: { expenseId, organizationId, status: "PENDING" },
+        orderBy: { sequence: "asc" },
+      });
+      if (activeStep) {
+        const elevated = ["OWNER", "ADMIN"].includes(role);
+        const roleMatches = role === activeStep.requiredRole || elevated ||
+          (activeStep.requiredRole === "APPROVER" && role === "FINANCE_MANAGER");
+        if (!roleMatches) throw new ApiError(403, "APPROVAL_STAGE_ROLE_REQUIRED", "Your organization role cannot decide the current approval stage.");
+        if (body.decision === "approve") {
+          await tx.corporateExpenseApprovalStep.update({
+            where: { id: activeStep.id },
+            data: { status: "APPROVED", decidedById: user.id, decision: body.decision, reason: body.reason, decidedAt: new Date() },
+          });
+        } else {
+          await tx.corporateExpenseApprovalStep.update({
+            where: { id: activeStep.id },
+            data: { status: body.decision === "reject" ? "REJECTED" : "CHANGES_REQUESTED", decidedById: user.id, decision: body.decision, reason: body.reason, decidedAt: new Date() },
+          });
+        }
+      }
+      const nextPendingStep = activeStep && body.decision === "approve"
+        ? await tx.corporateExpenseApprovalStep.findFirst({
+            where: { expenseId, organizationId, status: "PENDING", sequence: { gt: activeStep.sequence } },
+            orderBy: { sequence: "asc" },
+          })
+        : null;
+      const resultingStatus = body.decision === "approve"
+        ? (activeStep && nextPendingStep ? "in_review" : "approved")
+        : NEXT_STATUS[body.decision];
       const { count } = await tx.expense.updateMany({
         where: { ...where, version, status: { in: OPEN } },
-        data: { status: NEXT_STATUS[body.decision], version: { increment: 1 } },
+        data: { status: resultingStatus, version: { increment: 1 } },
       });
       if (!count) throw new ApiError(409, "VERSION_CONFLICT", "This record changed. Refresh and try again.");
       event = await tx.expenseEvent.create({ data: { expenseId, actorId: user.id, decision: body.decision, reason: body.reason, idempotencyKey: key } });
-      if (assignment) await tx.corporateApprovalAssignment.update({ where: { id: assignment.id }, data: { status: "COMPLETED" } });
+      if (assignment && resultingStatus !== "in_review") await tx.corporateApprovalAssignment.update({ where: { id: assignment.id }, data: { status: "COMPLETED" } });
     }
     const expense = await tx.expense.findFirst({ where, include });
     return { expense, event };
@@ -641,6 +678,47 @@ async function route(request, path) {
       "Cache-Control": "private, no-store",
       "X-Receipt-SHA256": receipt.sha256,
     } });
+  }
+
+  if (resource === "policies" && id === "approvals" && !write) {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot view approval policies.");
+    const policy = await db.corporateApprovalPolicy.findUnique({
+      where: { organizationId }, include: { stages: { orderBy: { sequence: "asc" } } },
+    });
+    return { data: policy ? {
+      id: policy.id, organizationId, version: policy.version,
+      stages: policy.stages.map((stage) => ({ sequence: stage.sequence, requiredRole: stage.requiredRole, label: stage.label })),
+      updatedAt: policy.updatedAt,
+    } : { id: null, organizationId, version: 0, stages: [], updatedAt: null } };
+  }
+
+  if (write && resource === "policies" && id === "approvals") {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage approval policies.");
+    const data = approvalPolicyInput.parse(await request.json());
+    const current = await db.corporateApprovalPolicy.findUnique({ where: { organizationId } });
+    if ((current?.version ?? 0) !== data.expectedVersion) throw new ApiError(409, "VERSION_CONFLICT", "The approval policy changed. Refresh before saving.");
+    const saved = await db.$transaction(async (tx) => {
+      if (!current) {
+        return tx.corporateApprovalPolicy.create({
+          data: {
+            organizationId, createdById: user.id, updatedById: user.id,
+            stages: { create: data.stages.map((stage, index) => ({ sequence: index + 1, requiredRole: stage.requiredRole, label: stage.label })) },
+          },
+          include: { stages: { orderBy: { sequence: "asc" } } },
+        });
+      }
+      const updated = await tx.corporateApprovalPolicy.updateMany({
+        where: { organizationId, version: data.expectedVersion },
+        data: { version: { increment: 1 }, updatedById: user.id },
+      });
+      if (!updated.count) throw new ApiError(409, "VERSION_CONFLICT", "The approval policy changed. Refresh before saving.");
+      await tx.corporateApprovalPolicyStage.deleteMany({ where: { policyId: current.id } });
+      await tx.corporateApprovalPolicyStage.createMany({
+        data: data.stages.map((stage, index) => ({ policyId: current.id, sequence: index + 1, requiredRole: stage.requiredRole, label: stage.label })),
+      });
+      return tx.corporateApprovalPolicy.findUnique({ where: { organizationId }, include: { stages: { orderBy: { sequence: "asc" } } } });
+    });
+    return { data: { id: saved.id, organizationId, version: saved.version, stages: saved.stages.map((stage) => ({ sequence: stage.sequence, requiredRole: stage.requiredRole, label: stage.label })), updatedAt: saved.updatedAt } };
   }
 
   if (resource === "policies" && id === "expenses" && !write) {
@@ -1469,7 +1547,7 @@ async function route(request, path) {
   }
   if (write && resource === "expenses" && action === "review") {
     if (!canDecideExpenses(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot decide expenses.");
-    const { expense, event } = await review(request, user, organizationId, id);
+    const { expense, event } = await review(request, user, organizationId, id, role);
     if (expense.employeeId !== user.id) {
       await createCorporateNotification({
         organizationId, recipientId: expense.employeeId, actorId: user.id,
