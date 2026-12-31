@@ -49,6 +49,7 @@ All endpoints below require an authenticated Wolverine user. Organization-scoped
 | POST | `/api/v1/organizations/:organizationId/invitations/:invitationId/revoke` | Revoke a pending invitation | Owner / Admin |
 | POST | `/api/v1/organizations/:organizationId/members/:memberId/role` | Change a member role; only the owner can grant Admin | Owner / Admin |
 | POST | `/api/v1/organizations/:organizationId/members/:memberId/suspend` | Suspend member access; owner and self-suspension are blocked | Owner / Admin |\n| POST | `/api/v1/organizations/:organizationId/members/:memberId/reactivate` | Restore a suspended member to active access | Owner / Admin |
+| POST | `/api/v1/organizations/:organizationId/members/:memberId/remove` | Remove organization access while retaining the membership row and financial/audit references | Owner / Admin; owner removal requires ownership transfer; active approvals/projects must be reassigned; reason required |
 
 
 
@@ -254,3 +255,8 @@ Report endpoints are live ledger aggregations, not persisted report snapshots. T
 ## Expense and approval list pagination
 
 `GET /api/v1/organizations/:organizationId/expenses` and `GET /api/v1/organizations/:organizationId/approvals` use cursor pagination. The default page size is 50; callers may request 1–100 records with `limit`. PostgreSQL indexes cover organization/creation ordering and the status- and department-filtered cursor paths. Responses include `page.nextCursor` (the final returned expense ID when another page exists) and `page.total` (the count matching the active organization and filters). Pass `cursor` unchanged to fetch the next page. Cursors are verified against the same organization before use. Results are ordered by creation time descending with ID as a deterministic tie-breaker. Status, department, and text filters are applied in the database before pagination. Summary counts and minor-unit totals are calculated with database aggregation over the filtered result set, not from the current page. Invalid page sizes and unknown or cross-organization cursors are rejected. The overview endpoint retains its existing dashboard read path and remains a separate scaling follow-up; it is not covered by list pagination. The paginated list endpoints do not load the full expense history into application memory.
+
+
+### Member removal and retention
+
+Member removal is a soft lifecycle transition to `REMOVED`; it never deletes the user or membership row. This preserves expense submitter references, immutable audit history, project/budget attribution, and other financial records. The operation requires a reason and writes `MEMBER_REMOVED` in the same transaction as the conditional status update. Self-removal and owner removal are blocked; only the owner may remove an administrator. Active approval assignments and active/planned/on-hold project ownership must be reassigned before removal. Repeated removal returns a conflict. Ownership transfer remains a separate explicit operation; no implicit owner promotion or deletion is performed.
