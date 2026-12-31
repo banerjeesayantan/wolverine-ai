@@ -262,12 +262,15 @@ enum ApprovalStatus {
 }
 
 model Organization {
-  id          String       @id @default(uuid())
-  ownerId     String       @unique
-  owner       User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  name        String
-  departments Department[]
-  expenses    Expense[]
+  id                    String       @id @default(uuid())
+  ownerId               String       @unique
+  owner                 User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name                  String
+  currency              String       @default("USD")
+  timezone              String       @default("UTC")
+  fiscalYearStartMonth  Int          @default(1)
+  departments           Department[]
+  expenses              Expense[]
 }
 
 model Department {
