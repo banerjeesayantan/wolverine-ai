@@ -196,4 +196,56 @@ describe("corporate reporting route authorization and period validation", () => 
       }),
     }));
   });
+
+  it("denies a viewer from submitting an expense before querying departments", async () => {
+    mocks.findMembership.mockResolvedValue({ role: "VIEWER", organization: { id: organizationId, currency: "USD", timezone: "UTC" } });
+    const context = { params: Promise.resolve({ path: [organizationId, "expenses"] }) };
+    const response = await POST(new Request(`http://localhost/api/v1/organizations/${organizationId}/expenses`, {
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": "viewer-expense-submit" }, body: JSON.stringify({}),
+    }), context);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
+    expect(mocks.findDepartments).not.toHaveBeenCalled();
+  });
+
+  it("denies a viewer from creating a vendor before opening a transaction", async () => {
+    mocks.findMembership.mockResolvedValue({ role: "VIEWER", organization: { id: organizationId, currency: "USD", timezone: "UTC" } });
+    const context = { params: Promise.resolve({ path: [organizationId, "vendors"] }) };
+    const response = await POST(new Request(`http://localhost/api/v1/organizations/${organizationId}/vendors`, {
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": "viewer-vendor-create" }, body: JSON.stringify({}),
+    }), context);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
+  });
+
+  it("denies a viewer from creating a project before reading department records", async () => {
+    mocks.findMembership.mockResolvedValue({ role: "VIEWER", organization: { id: organizationId, currency: "USD", timezone: "UTC" } });
+    const context = { params: Promise.resolve({ path: [organizationId, "projects"] }) };
+    const response = await POST(new Request(`http://localhost/api/v1/organizations/${organizationId}/projects`, {
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": "viewer-project-create" }, body: JSON.stringify({}),
+    }), context);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
+    expect(mocks.findDepartments).not.toHaveBeenCalled();
+  });
+
+  it("denies a viewer from requesting an external integration", async () => {
+    mocks.findMembership.mockResolvedValue({ role: "VIEWER", organization: { id: organizationId, currency: "USD", timezone: "UTC" } });
+    const context = { params: Promise.resolve({ path: [organizationId, "integrations"] }) };
+    const response = await POST(new Request(`http://localhost/api/v1/organizations/${organizationId}/integrations`, {
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": "viewer-integration-request" }, body: JSON.stringify({}),
+    }), context);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
+  });
+
+  it("rejects unauthenticated requests before organization membership lookup", async () => {
+    const { UnauthorizedError } = await import("@/lib/errors");
+    mocks.requireApiUser.mockRejectedValue(new UnauthorizedError("Authentication required."));
+    const context = { params: Promise.resolve({ path: [organizationId, "expenses"] }) };
+    const response = await GET(new Request(`http://localhost/api/v1/organizations/${organizationId}/expenses`), context);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ error: { code: "UNAUTHENTICATED" } });
+    expect(mocks.findMembership).not.toHaveBeenCalled();
+  });
 });
