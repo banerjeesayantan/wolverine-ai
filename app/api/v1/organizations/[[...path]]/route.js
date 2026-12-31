@@ -366,6 +366,7 @@ async function review(request, user, organizationId, expenseId, role) {
         await Promise.all(recipients.map((recipient) => enqueueCorporateNotification(tx, {
           organizationId,
           recipientId: recipient.userId,
+          recipientIsActive: true,
           actorId: user.id,
           type: "approval_stage_ready",
           title: "Expense approval stage ready",
@@ -383,7 +384,15 @@ async function review(request, user, organizationId, expenseId, role) {
 
 async function enqueueCorporateNotification(tx, {
   organizationId, recipientId, actorId, type, title, body, resourceType, resourceId, dedupeKey,
+  recipientIsActive = false,
 }) {
+  if (!recipientIsActive) {
+    const membership = await tx.organizationMember.findFirst({
+      where: { organizationId, userId: recipientId, status: "ACTIVE" },
+      select: { userId: true },
+    });
+    if (!membership) return null;
+  }
   const notification = await tx.corporateNotification.upsert({
     where: { organizationId_recipientId_dedupeKey: { organizationId, recipientId, dedupeKey } },
     update: {},
@@ -1622,7 +1631,7 @@ async function route(request, path) {
       }, include: { reviewer: { select: { id: true, name: true, email: true } } } });
       if (created.status === "ACTIVE" && created.reviewerId !== user.id) {
         await enqueueCorporateNotification(tx, {
-          organizationId, recipientId: created.reviewerId, actorId: user.id,
+          organizationId, recipientId: created.reviewerId, recipientIsActive: true, actorId: user.id,
           type: isDelegation ? "approval_delegated" : "approval_assigned",
           title: isDelegation ? "Approval delegated to you" : "Approval assigned to you",
           body: `You have been assigned to review an expense (${id}). Reason: ${data.reason}`,
