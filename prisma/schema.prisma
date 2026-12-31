@@ -36,6 +36,9 @@ model User {
   delegatedCorporateAssignments CorporateApprovalAssignment[] @relation("CorporateApprovalDelegator")
   corporateNotifications CorporateNotification[]
   sentCorporateNotifications CorporateNotification[] @relation("CorporateNotificationActor")
+  ownedCorporateProjects CorporateProject[] @relation("CorporateProjectOwner")
+  createdProjectBudgets CorporateProjectBudget[] @relation("CorporateProjectBudgetCreator")
+  createdProjectBudgetRevisions CorporateProjectBudgetRevision[] @relation("CorporateProjectBudgetRevisionActor")
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -289,6 +292,8 @@ model Organization {
   receipts              CorporateExpenseReceipt[]
   approvalAssignments   CorporateApprovalAssignment[]
   notifications          CorporateNotification[]
+  projects                CorporateProject[]
+  projectBudgets          CorporateProjectBudget[]
 }
 
 model OrganizationMember {
@@ -340,6 +345,7 @@ model Department {
   budgetMinor    BigInt
   expenses       Expense[]
   budgetAllocations BudgetPlanAllocation[]
+  projects CorporateProject[]
 
   @@unique([organizationId, name])
 }
@@ -368,8 +374,11 @@ model Expense {
   events          ExpenseEvent[]
   receipt         CorporateExpenseReceipt?
   approvalAssignments CorporateApprovalAssignment[]
+  projectId       String?
+  project         CorporateProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
 
   @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, projectId, expenseDate])
 }
 
 model CorporateExpensePolicy {
@@ -592,4 +601,90 @@ model CorporateNotificationDelivery {
   @@unique([notificationId, attempt])
   @@index([notificationId, attemptedAt])
   @@map("corporate_notification_deliveries")
+}
+
+
+enum CorporateProjectStatus {
+  PLANNED
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+enum CorporateProjectBudgetStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+}
+
+model CorporateProject {
+  id             String   @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  departmentId   String
+  department     Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  ownerId        String
+  owner          User @relation("CorporateProjectOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  code           String
+  name           String
+  description    String?  @db.VarChar(2000)
+  startsAt       DateTime?
+  endsAt         DateTime?
+  status         CorporateProjectStatus @default(PLANNED)
+  expenses       Expense[]
+  budgets        CorporateProjectBudget[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([organizationId, code])
+  @@index([organizationId, departmentId, status])
+  @@index([organizationId, ownerId])
+  @@map("corporate_projects")
+}
+
+model CorporateProjectBudget {
+  id             String   @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId      String
+  project        CorporateProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  fiscalYear     Int
+  periodStart    DateTime
+  periodEnd      DateTime
+  currency       String
+  totalMinor     BigInt
+  status         CorporateProjectBudgetStatus @default(DRAFT)
+  version        Int @default(1)
+  idempotencyKey String
+  createdById    String
+  createdBy      User @relation("CorporateProjectBudgetCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  revisions      CorporateProjectBudgetRevision[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([organizationId, idempotencyKey])
+  @@unique([projectId, fiscalYear])
+  @@index([organizationId, fiscalYear, status])
+  @@map("corporate_project_budgets")
+}
+
+model CorporateProjectBudgetRevision {
+  id             String   @id @default(uuid())
+  budgetId       String
+  budget         CorporateProjectBudget @relation(fields: [budgetId], references: [id], onDelete: Restrict)
+  version        Int
+  action         String
+  totalMinor     BigInt
+  snapshot       Json
+  reason         String
+  actorId        String
+  actor          User @relation("CorporateProjectBudgetRevisionActor", fields: [actorId], references: [id], onDelete: Restrict)
+  idempotencyKey String
+  createdAt      DateTime @default(now())
+
+  @@unique([budgetId, version])
+  @@unique([budgetId, idempotencyKey])
+  @@index([budgetId, createdAt])
+  @@map("corporate_project_budget_revisions")
 }
