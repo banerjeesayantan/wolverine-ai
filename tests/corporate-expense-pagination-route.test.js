@@ -100,6 +100,16 @@ describe("corporate expense cursor pagination", () => {
     }));
   });
 
+  it("defaults to a bounded page size when limit is omitted", async () => {
+    const response = await GET(
+      new Request(`http://localhost/api/v1/organizations/${organizationId}/expenses`),
+      context,
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.findExpenses).toHaveBeenCalledWith(expect.objectContaining({ take: 51 }));
+  });
+
   it("uses an organization-verified cursor for the next page", async () => {
     mocks.findExpenseFirst.mockResolvedValue({ id: "expense-2" });
     const response = await GET(
