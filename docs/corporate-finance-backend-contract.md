@@ -15,7 +15,7 @@ The corporate API must never fabricate a value to fill a frontend card. Missing 
 
 - Requests use a Clerk session JWT in `Authorization: Bearer <token>`.
 - The API verifies the token server-side and resolves the internal Wolverine user.
-- Every organization resource lookup is scoped by the organization ID and an authorization check before reading or writing data.
+- Every organization resource lookup is scoped by the organization ID and an authorization check before reading or writing data. PostgreSQL triggers additionally reject cross-organization expense/department references, inactive or cross-tenant expense submitters/decision actors, budget creators/revision actors outside the tenant, and budget allocations pointing at another organization's department.
 - Organization access is represented by active `OrganizationMember` records with explicit roles. Existing workspace owners are backfilled as `OWNER`; the owner remains the initial workspace creator. A user can belong to additional organizations through membership records. Invitation creation, email delivery, one-time acceptance, revocation, member listing, role changes, and suspension are implemented on this branch; authenticated Clerk end-to-end coverage remains a release gate.
 - Do not expose organization IDs as proof of access. Every request must re-check authorization.
 - The same-origin Clerk session fallback is retained for the original Wolverine app; the separate frontend must send a bearer token.
@@ -118,7 +118,7 @@ Do not add speculative columns to the legacy personal-finance tables to represen
 
 ## Required implementation order
 
-1. **Tenant foundation:** organization currency/fiscal calendar, membership persistence, role matrix, server-side role checks, invitation lifecycle, and member administration. Comprehensive cross-tenant integration tests remain a release gate.
+1. **Tenant foundation:** organization currency/fiscal calendar, membership persistence, role matrix, server-side role checks, invitation lifecycle, and member administration. PostgreSQL cross-tenant integrity tests now exercise these database constraints; authenticated Clerk end-to-end and route-level tenant-isolation coverage remain release gates.
 2. **Financial core:** versioned corporate budget plans, fiscal periods, department allocations, lifecycle transitions, and immutable revision snapshots are implemented in progress; budget actuals, commitments, receipt metadata, and expense audit expansion remain.
 3. **Financial core expansion:** budget actuals and commitments, projects, receipt metadata, and immutable expense audit events.
 4. **Approvals:** configurable approval policies, reviewer routing, versioned decisions, delegation and idempotency.
