@@ -186,10 +186,10 @@ A project can have one budget per fiscal year. Project budgets use integer minor
 1. **Tenant foundation:** organization currency/fiscal calendar, membership persistence, role matrix, server-side role checks, invitation lifecycle, and member administration. PostgreSQL cross-tenant integrity tests now exercise these database constraints; authenticated Clerk end-to-end and route-level tenant-isolation coverage remain release gates.
 2. **Financial core:** versioned corporate budget plans, fiscal periods, department allocations, lifecycle transitions, and immutable revision snapshots are implemented in progress; budget actuals and commitments are implemented; versioned expense-policy evaluation and immutable policy snapshots are implemented; advanced receipt lifecycle (replacement/deletion/retention and external object storage) and expense audit expansion remain.
 3. **Financial core expansion:** project and project-budget APIs, expense-to-project attribution, actual/commitment reconciliation, and database tenant-integrity guards are implemented; advanced multi-department project allocations, project-level approvals, and immutable expense audit expansion remain.
-4. **Approvals:** configurable approval policies, reviewer routing, versioned decisions, delegation and idempotency.
-5. **Operations:** vendors, notifications, and organization profile/financial-calendar settings and the secret-free integration setup registry are implemented; provider OAuth/secret lifecycle, verified connection health, and activity feed remain.
-6. **Intelligence:** deterministic organization-scoped analytics, report snapshots, evidence-backed insights and approved agent tools.
-7. **Frontend integration:** typed contract parity, Clerk token provider, loading/empty/error states, authenticated E2E coverage and preview deployment.
+4. **Approvals:** expense decisions, role checks, versioning, idempotency, one active reviewer, reassignment, delegation, and immutable assignment history are implemented. Multi-step and threshold-based approval policies, out-of-office rules, and scheduled delegation expiry remain.
+5. **Operations:** vendor lifecycle, notification inbox and delivery tracking, organization settings/audit history, and a secret-free integration request registry are implemented. Durable background delivery/retry, invitation delivery ledger unification, provider OAuth/secret lifecycle, verified connection health, and a consolidated activity feed remain.
+6. **Intelligence:** bounded read-only organization reporting is implemented. Persisted report definitions/snapshots, safe export jobs, evidence-backed financial insights, and approved organization-scoped agent tools remain.
+7. **Frontend integration:** API contract parity, Clerk token provider, authenticated cross-origin E2E coverage, preview-environment verification, observability dashboards/alerts, and operational runbooks remain release work.
 
 ## Release gates
 
