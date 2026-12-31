@@ -27,6 +27,8 @@ model User {
   organizationMemberships OrganizationMember[]
   sentOrganizationInvitations OrganizationInvitation[] @relation("OrganizationInvitedBy")
   createdCorporateBudgets BudgetPlan[] @relation("CorporateBudgetCreator")
+  createdCorporateExpensePolicies CorporateExpensePolicy[] @relation("CorporateExpensePolicyCreatedBy")
+  updatedCorporateExpensePolicies CorporateExpensePolicy[] @relation("CorporateExpensePolicyUpdatedBy")
   submittedExpenses Expense[] @relation("ExpenseEmployee")
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
@@ -277,6 +279,7 @@ model Organization {
   members               OrganizationMember[]
   invitations           OrganizationInvitation[]
   budgetPlans           BudgetPlan[]
+  expensePolicy         CorporateExpensePolicy?
 }
 
 model OrganizationMember {
@@ -347,6 +350,8 @@ model Expense {
   currency        String
   amountMinor     BigInt
   status          String         @default("pending")
+  policyVersion   Int            @default(0)
+  policyFlags     Json           @default("[]")
   version         Int            @default(1)
   idempotencyKey  String
   createdAt       DateTime       @default(now())
@@ -354,6 +359,23 @@ model Expense {
   events          ExpenseEvent[]
 
   @@unique([organizationId, idempotencyKey])
+}
+
+model CorporateExpensePolicy {
+  id                  String       @id @default(uuid())
+  organizationId      String       @unique
+  organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  maxExpenseMinor     BigInt?
+  allowedCategories   String[]     @default([])
+  version             Int          @default(1)
+  createdById         String
+  createdBy           User         @relation("CorporateExpensePolicyCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById         String
+  updatedBy           User         @relation("CorporateExpensePolicyUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  @@map("corporate_expense_policies")
 }
 
 model ExpenseEvent {
