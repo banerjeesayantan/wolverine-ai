@@ -34,6 +34,8 @@ model User {
   assignedCorporateApprovals CorporateApprovalAssignment[] @relation("CorporateApprovalReviewer")
   createdCorporateAssignments CorporateApprovalAssignment[] @relation("CorporateApprovalAssigner")
   delegatedCorporateAssignments CorporateApprovalAssignment[] @relation("CorporateApprovalDelegator")
+  corporateNotifications CorporateNotification[]
+  sentCorporateNotifications CorporateNotification[] @relation("CorporateNotificationActor")
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -286,6 +288,7 @@ model Organization {
   expensePolicy         CorporateExpensePolicy?
   receipts              CorporateExpenseReceipt[]
   approvalAssignments   CorporateApprovalAssignment[]
+  notifications          CorporateNotification[]
 }
 
 model OrganizationMember {
@@ -537,4 +540,56 @@ model CorporateApprovalAssignment {
   @@unique([organizationId, idempotencyKey])
   @@index([expenseId, createdAt])
   @@map("corporate_approval_assignments")
+}
+
+
+enum CorporateNotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model CorporateNotification {
+  id             String   @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  recipientId    String
+  recipient      User     @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  actorId        String?
+  actor          User?    @relation("CorporateNotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  type           String
+  title          String   @db.VarChar(180)
+  body           String   @db.VarChar(1000)
+  resourceType   String?
+  resourceId     String?
+  dedupeKey      String
+  readAt         DateTime?
+  emailStatus    CorporateNotificationStatus @default(PENDING)
+  emailAttempts  Int      @default(0)
+  lastEmailError String?  @db.VarChar(500)
+  emailSentAt    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  deliveries     CorporateNotificationDelivery[]
+
+  @@unique([organizationId, recipientId, dedupeKey])
+  @@index([recipientId, readAt, createdAt])
+  @@index([organizationId, createdAt])
+  @@map("corporate_notifications")
+}
+
+model CorporateNotificationDelivery {
+  id             String   @id @default(uuid())
+  notificationId String
+  notification   CorporateNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  attempt        Int
+  status         CorporateNotificationStatus
+  provider       String   @default("resend")
+  providerId     String?
+  error          String?  @db.VarChar(500)
+  attemptedAt    DateTime @default(now())
+
+  @@unique([notificationId, attempt])
+  @@index([notificationId, attemptedAt])
+  @@map("corporate_notification_deliveries")
 }
