@@ -26,6 +26,7 @@ model User {
   organizations Organization[]
   organizationMemberships OrganizationMember[]
   sentOrganizationInvitations OrganizationInvitation[] @relation("OrganizationInvitedBy")
+  createdCorporateBudgets BudgetPlan[] @relation("CorporateBudgetCreator")
   submittedExpenses Expense[] @relation("ExpenseEmployee")
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
@@ -275,6 +276,7 @@ model Organization {
   expenses              Expense[]
   members               OrganizationMember[]
   invitations           OrganizationInvitation[]
+  budgetPlans           BudgetPlan[]
 }
 
 model OrganizationMember {
@@ -325,6 +327,7 @@ model Department {
   name           String
   budgetMinor    BigInt
   expenses       Expense[]
+  budgetAllocations BudgetPlanAllocation[]
 
   @@unique([organizationId, name])
 }
@@ -384,4 +387,70 @@ model OrganizationInvitation {
   @@index([organizationId, email, createdAt])
   @@index([organizationId, expiresAt])
   @@map("organization_invitations")
+}
+
+
+enum BudgetPlanStatus {
+  DRAFT
+  ACTIVE
+  CLOSED
+}
+
+model BudgetPlan {
+  id             String            @id @default(uuid())
+  organizationId String
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  fiscalYear     Int
+  periodStart    DateTime
+  periodEnd      DateTime
+  currency       String
+  totalMinor     BigInt
+  status         BudgetPlanStatus  @default(DRAFT)
+  version        Int               @default(1)
+  idempotencyKey String
+  createdById    String
+  createdBy      User              @relation("CorporateBudgetCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  allocations    BudgetPlanAllocation[]
+  revisions      BudgetRevision[]
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, fiscalYear, status])
+  @@index([organizationId, periodStart, periodEnd])
+  @@map("corporate_budget_plans")
+}
+
+model BudgetPlanAllocation {
+  id             String     @id @default(uuid())
+  budgetPlanId   String
+  budgetPlan     BudgetPlan @relation(fields: [budgetPlanId], references: [id], onDelete: Cascade)
+  departmentId   String
+  department     Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  allocatedMinor BigInt
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@unique([budgetPlanId, departmentId])
+  @@index([departmentId])
+  @@map("corporate_budget_allocations")
+}
+
+model BudgetRevision {
+  id             String     @id @default(uuid())
+  budgetPlanId   String
+  budgetPlan     BudgetPlan @relation(fields: [budgetPlanId], references: [id], onDelete: Restrict)
+  version        Int
+  totalMinor     BigInt
+  allocations    Json
+  reason         String
+  actorId        String
+  idempotencyKey String
+  createdAt      DateTime   @default(now())
+
+  @@unique([budgetPlanId, version])
+  @@unique([budgetPlanId, idempotencyKey])
+  @@index([budgetPlanId, createdAt])
+  @@map("corporate_budget_revisions")
 }
