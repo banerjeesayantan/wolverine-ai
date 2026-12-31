@@ -626,9 +626,11 @@ model CorporateProject {
   department     Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   ownerId        String
   owner          User @relation("CorporateProjectOwner", fields: [ownerId], references: [id], onDelete: Restrict)
-  code           String
-  name           String
+  code           String   @db.VarChar(80)
+  name           String   @db.VarChar(200)
   description    String?  @db.VarChar(2000)
+  idempotencyKey String   
+  version        Int      @default(1)
   startsAt       DateTime?
   endsAt         DateTime?
   status         CorporateProjectStatus @default(PLANNED)
@@ -638,6 +640,7 @@ model CorporateProject {
   updatedAt      DateTime @updatedAt
 
   @@unique([organizationId, code])
+  @@unique([organizationId, idempotencyKey])
   @@index([organizationId, departmentId, status])
   @@index([organizationId, ownerId])
   @@map("corporate_projects")
