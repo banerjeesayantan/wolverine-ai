@@ -439,10 +439,25 @@ async function route(request, path) {
         data: { acceptedAt: now },
       });
       if (claimed.count !== 1) throw new ApiError(409, "INVITATION_ALREADY_USED", "This invitation has already been used.");
+      const previousMembership = await tx.organizationMember.findUnique({
+        where: { organizationId_userId: { organizationId: invitation.organizationId, userId: user.id } },
+      });
       const membership = await tx.organizationMember.upsert({
         where: { organizationId_userId: { organizationId: invitation.organizationId, userId: user.id } },
         update: { role: invitation.role, status: "ACTIVE", joinedAt: now },
         create: { organizationId: invitation.organizationId, userId: user.id, role: invitation.role, status: "ACTIVE", joinedAt: now },
+      });
+      await tx.corporateMembershipEvent.create({
+        data: {
+          organizationId: invitation.organizationId, actorId: user.id, targetUserId: user.id,
+          invitationId: invitation.id, action: "ACCEPTED",
+          snapshot: {
+            role: membership.role,
+            previousStatus: previousMembership?.status ?? null,
+            previousRole: previousMembership?.role ?? null,
+          },
+          createdAt: now,
+        },
       });
       return { organization: invitation.organization, membership };
     });
@@ -958,8 +973,17 @@ async function route(request, path) {
     const rawToken = randomBytes(32).toString("base64url");
     const tokenHash = createHash("sha256").update(rawToken).digest("hex");
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    const invitation = await db.organizationInvitation.create({
-      data: { organizationId, email, role: data.role, tokenHash, invitedById: user.id, expiresAt },
+    const invitation = await db.$transaction(async (tx) => {
+      const created = await tx.organizationInvitation.create({
+        data: { organizationId, email, role: data.role, tokenHash, invitedById: user.id, expiresAt },
+      });
+      await tx.corporateMembershipEvent.create({
+        data: {
+          organizationId, actorId: user.id, invitationId: created.id,
+          action: "INVITED", snapshot: { role: created.role, expiresAt: created.expiresAt.toISOString() },
+        },
+      });
+      return created;
     });
     const origin = frontendOrigin || "http://localhost:3001";
     const acceptUrl = `${origin.replace(/\/$/, "")}/invitations/accept?token=${encodeURIComponent(rawToken)}`;
@@ -969,7 +993,17 @@ async function route(request, path) {
       text: `You have been invited to join ${organization.name} as ${data.role.replaceAll("_", " ").toLowerCase()}. Sign in with this email address and accept the invitation: ${acceptUrl}\n\nThis invitation expires in 7 days. If you were not expecting it, you can ignore this email.`,
     });
     if (!delivery.success) {
-      await db.organizationInvitation.update({ where: { id: invitation.id }, data: { revokedAt: new Date() } });
+      await db.$transaction(async (tx) => {
+        const revokedAt = new Date();
+        await tx.organizationInvitation.update({ where: { id: invitation.id }, data: { revokedAt } });
+        await tx.corporateMembershipEvent.create({
+          data: {
+            organizationId, actorId: user.id, invitationId: invitation.id,
+            action: "REVOKED", reason: "Invitation delivery failed",
+            snapshot: { role: invitation.role, cause: "DELIVERY_FAILED" }, createdAt: revokedAt,
+          },
+        });
+      });
       throw new ApiError(503, "INVITATION_DELIVERY_FAILED", "The invitation could not be delivered. Check email configuration and try again.");
     }
     return { data: { id: invitation.id, email, role: invitation.role, expiresAt, delivery: "sent" } };
@@ -977,11 +1011,25 @@ async function route(request, path) {
 
   if (write && resource === "invitations" && id && action === "revoke") {
     if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot revoke invitations.");
-    const result = await db.organizationInvitation.updateMany({
-      where: { id, organizationId, acceptedAt: null, revokedAt: null },
-      data: { revokedAt: new Date() },
+    const revoked = await db.$transaction(async (tx) => {
+      const invitation = await tx.organizationInvitation.findFirst({
+        where: { id, organizationId, acceptedAt: null, revokedAt: null },
+      });
+      if (!invitation) return false;
+      const changed = await tx.organizationInvitation.updateMany({
+        where: { id, organizationId, acceptedAt: null, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      if (changed.count !== 1) return false;
+      await tx.corporateMembershipEvent.create({
+        data: {
+          organizationId, actorId: user.id, invitationId: id, action: "REVOKED",
+          snapshot: { role: invitation.role, expiresAt: invitation.expiresAt.toISOString() },
+        },
+      });
+      return true;
     });
-    if (!result.count) throw new ApiError(404, "NOT_FOUND", "Pending invitation not found.");
+    if (!revoked) throw new ApiError(404, "NOT_FOUND", "Pending invitation not found.");
     return { data: { id, revoked: true } };
   }
 
@@ -989,18 +1037,40 @@ async function route(request, path) {
     if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage members.");
     const data = memberRoleInput.parse(await request.json());
     if (data.role === "ADMIN" && role !== "OWNER") throw new ApiError(403, "FORBIDDEN", "Only an organization owner can assign the administrator role.");
-    const target = await db.organizationMember.findFirst({ where: { id, organizationId } });
-    if (!target || target.role === "OWNER") throw new ApiError(404, "NOT_FOUND", "Editable organization member not found.");
-    const updated = await db.organizationMember.update({ where: { id }, data: { role: data.role } });
+    const updated = await db.$transaction(async (tx) => {
+      const target = await tx.organizationMember.findFirst({ where: { id, organizationId } });
+      if (!target || target.role === "OWNER") throw new ApiError(404, "NOT_FOUND", "Editable organization member not found.");
+      if (target.role === data.role) return target;
+      const member = await tx.organizationMember.update({ where: { id }, data: { role: data.role } });
+      await tx.corporateMembershipEvent.create({
+        data: {
+          organizationId, actorId: user.id, targetUserId: target.userId,
+          action: "ROLE_CHANGED",
+          snapshot: { previousRole: target.role, role: member.role, status: member.status },
+        },
+      });
+      return member;
+    });
     return { data: { id: updated.id, role: updated.role, status: updated.status } };
   }
 
   if (write && resource === "members" && id && action === "suspend") {
     if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage members.");
-    const target = await db.organizationMember.findFirst({ where: { id, organizationId } });
-    if (!target || target.role === "OWNER") throw new ApiError(404, "NOT_FOUND", "Suspendable organization member not found.");
-    if (target.userId === user.id) throw new ApiError(409, "SELF_SUSPENSION_BLOCKED", "You cannot suspend your own organization access.");
-    const updated = await db.organizationMember.update({ where: { id }, data: { status: "SUSPENDED" } });
+    const updated = await db.$transaction(async (tx) => {
+      const target = await tx.organizationMember.findFirst({ where: { id, organizationId } });
+      if (!target || target.role === "OWNER") throw new ApiError(404, "NOT_FOUND", "Suspendable organization member not found.");
+      if (target.userId === user.id) throw new ApiError(409, "SELF_SUSPENSION_BLOCKED", "You cannot suspend your own organization access.");
+      if (target.status === "SUSPENDED") return target;
+      const member = await tx.organizationMember.update({ where: { id }, data: { status: "SUSPENDED" } });
+      await tx.corporateMembershipEvent.create({
+        data: {
+          organizationId, actorId: user.id, targetUserId: target.userId,
+          action: "MEMBER_SUSPENDED",
+          snapshot: { role: member.role, previousStatus: target.status, status: member.status },
+        },
+      });
+      return member;
+    });
     return { data: { id: updated.id, status: updated.status } };
   }
 
