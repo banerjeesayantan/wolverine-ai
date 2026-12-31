@@ -11,6 +11,7 @@ import { evaluateExpensePolicy } from "@/lib/corporate/expense-policy";
 import { summarizeProjectBudgetUsage } from "@/lib/corporate/project-budgets";
 import { validateReceiptUpload } from "@/lib/security/file-validation";
 import { isVendorStatusTransitionAllowed } from "@/lib/corporate/vendors";
+import { addCorporateReportAmount, classifyCorporateExpenseStatus, createCorporateReportTotals } from "@/lib/corporate/reports";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
@@ -434,23 +435,16 @@ async function route(request, path) {
       expenseDate: { gte: periodStart, lt: periodEndExclusive },
     };
     const generatedAt = new Date();
-    const classify = (status) => status === "approved" ? "actual" :
-      ["pending", "in_review", "flagged"].includes(status) ? "committed" :
-      status === "rejected" ? "rejected" : "other";
+    const classify = classifyCorporateExpenseStatus;
     const money = (value) => ({ amountMinor: minorDto(value), currency });
     const statusRows = await db.expense.groupBy({
       by: ["status"], where: reportWhere,
       _sum: { amountMinor: true }, _count: { _all: true },
     });
-    const totals = { actualMinor: 0n, committedMinor: 0n, rejectedMinor: 0n, otherMinor: 0n };
+    const totals = createCorporateReportTotals();
     const counts = { approved: 0, pending: 0, inReview: 0, flagged: 0, rejected: 0, other: 0 };
     for (const row of statusRows) {
-      const bucket = classify(row.status);
-      const amount = row._sum.amountMinor || 0n;
-      if (bucket === "actual") totals.actualMinor += amount;
-      else if (bucket === "committed") totals.committedMinor += amount;
-      else if (bucket === "rejected") totals.rejectedMinor += amount;
-      else totals.otherMinor += amount;
+      addCorporateReportAmount(totals, row.status, row._sum.amountMinor || 0n);
       if (row.status === "approved") counts.approved += row._count._all;
       else if (row.status === "pending") counts.pending += row._count._all;
       else if (row.status === "in_review") counts.inReview += row._count._all;
@@ -489,13 +483,7 @@ async function route(request, path) {
       const key = String(row[field]);
       if (!byKey.has(key)) byKey.set(key, { key, actualMinor: 0n, committedMinor: 0n, rejectedMinor: 0n, otherMinor: 0n, expenseCount: 0 });
       const item = byKey.get(key);
-      const bucket = classify(row.status);
-      const amount = row._sum.amountMinor || 0n;
-      if (bucket === "actual") item.actualMinor += amount;
-      else if (bucket === "committed") item.committedMinor += amount;
-      else if (bucket === "rejected") item.rejectedMinor += amount;
-      else item.otherMinor += amount;
-      item.expenseCount += row._count._all;
+      addCorporateReportAmount(item, row.status, row._sum.amountMinor || 0n, row._count._all);
     }
     const data = [...byKey.values()].map((item) => ({
       id: item.key,
