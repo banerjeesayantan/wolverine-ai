@@ -281,6 +281,7 @@ model Organization {
   invitations           OrganizationInvitation[]
   budgetPlans           BudgetPlan[]
   expensePolicy         CorporateExpensePolicy?
+  receipts              CorporateExpenseReceipt[]
 }
 
 model OrganizationMember {
@@ -485,6 +486,7 @@ model BudgetRevision {
 model CorporateExpenseReceipt {
   id             String   @id @default(uuid())
   organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   expenseId      String   @unique
   expense        Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
   uploadedById   String
