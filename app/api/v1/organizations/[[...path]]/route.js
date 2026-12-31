@@ -7,6 +7,7 @@ import { toSafeError, UnauthorizedError } from "@/lib/errors";
 import { canManageDepartments, canManageMembers, canSubmitExpenses, canDecideExpenses } from "@/lib/corporate/permissions";
 import { sendEmail } from "@/lib/email/send-email";
 import { stableJson, budgetAllocationTotal, summarizeBudgetUsage, safeMinorNumber } from "@/lib/corporate/budgets";
+import { evaluateExpensePolicy } from "@/lib/corporate/expense-policy";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
@@ -43,6 +44,11 @@ const budgetPlanInput = z.object({
   periodEnd: z.coerce.date(),
   totalMinor: minor,
   allocations: z.array(budgetAllocationInput).max(500),
+});
+const expensePolicyInput = z.object({
+  maxExpenseMinor: z.number().int().positive().max(1e13).nullable(),
+  allowedCategories: z.array(z.string().trim().min(1).max(80)).max(100),
+  expectedVersion: z.number().int().nonnegative(),
 });
 const budgetRevisionInput = budgetPlanInput.extend({
   reason: z.string().trim().min(1).max(500),
@@ -133,7 +139,8 @@ function expenseDto(e) {
     employeeId: e.employeeId,
     amountMinor: minorDto(e.amountMinor),
     receipt: { state: "missing", fileId: null, fileName: null, contentType: null, sizeBytes: null },
-    policyFlags: [],
+    policyVersion: e.policyVersion ?? 0,
+    policyFlags: Array.isArray(e.policyFlags) ? e.policyFlags : [],
   };
 }
 
@@ -145,7 +152,8 @@ function approvalDto(e) {
     amount: { amountMinor: minorDto(e.amountMinor), currency: e.currency },
     businessPurpose: e.businessPurpose, submittedAt: e.createdAt,
     status: e.status === "flagged" ? "changes_requested" : e.status === "in_review" ? "pending" : e.status,
-    priority: "normal", flags: [], checklist: [],
+    priority: Array.isArray(e.policyFlags) && e.policyFlags.some((flag) => flag.severity === "warning") ? "high" : "normal",
+    flags: Array.isArray(e.policyFlags) ? e.policyFlags : [], checklist: [],
     relatedResource: { type: "expense", id: e.id },
     version: e.version, createdAt: e.createdAt, updatedAt: e.updatedAt,
   };
@@ -249,6 +257,41 @@ async function route(request, path) {
   const where = { organizationId };
   const currency = organization.currency;
   const query = new URL(request.url).searchParams;
+
+  if (resource === "policies" && id === "expenses" && !write) {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot view expense policies.");
+    const policy = await db.corporateExpensePolicy.findUnique({ where: { organizationId } });
+    return { data: policy ? {
+      id: policy.id, organizationId, maxExpenseMinor: policy.maxExpenseMinor === null ? null : minorDto(policy.maxExpenseMinor),
+      allowedCategories: policy.allowedCategories, version: policy.version, createdAt: policy.createdAt, updatedAt: policy.updatedAt,
+    } : { id: null, organizationId, maxExpenseMinor: null, allowedCategories: [], version: 0, createdAt: null, updatedAt: null } };
+  }
+
+  if (write && resource === "policies" && id === "expenses") {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage expense policies.");
+    const data = expensePolicyInput.parse(await request.json());
+    const current = await db.corporateExpensePolicy.findUnique({ where: { organizationId } });
+    if (!current) {
+      if (data.expectedVersion !== 0) throw new ApiError(409, "VERSION_CONFLICT", "The expense policy does not exist at the expected version.");
+      const created = await db.corporateExpensePolicy.create({
+        data: {
+          organizationId, maxExpenseMinor: data.maxExpenseMinor === null ? null : BigInt(data.maxExpenseMinor),
+          allowedCategories: data.allowedCategories, createdById: user.id, updatedById: user.id,
+        },
+      });
+      return { data: { id: created.id, organizationId, maxExpenseMinor: created.maxExpenseMinor === null ? null : minorDto(created.maxExpenseMinor), allowedCategories: created.allowedCategories, version: created.version } };
+    }
+    const updated = await db.corporateExpensePolicy.updateMany({
+      where: { organizationId, version: data.expectedVersion },
+      data: {
+        maxExpenseMinor: data.maxExpenseMinor === null ? null : BigInt(data.maxExpenseMinor),
+        allowedCategories: data.allowedCategories, updatedById: user.id, version: { increment: 1 },
+      },
+    });
+    if (!updated.count) throw new ApiError(409, "VERSION_CONFLICT", "The expense policy changed. Refresh before saving.");
+    const saved = await db.corporateExpensePolicy.findUnique({ where: { organizationId } });
+    return { data: { id: saved.id, organizationId, maxExpenseMinor: saved.maxExpenseMinor === null ? null : minorDto(saved.maxExpenseMinor), allowedCategories: saved.allowedCategories, version: saved.version } };
+  }
 
   if (resource === "members" && !write) {
     const members = await db.organizationMember.findMany({
@@ -562,10 +605,12 @@ async function route(request, path) {
       throw new ApiError(404, "NOT_FOUND", "Department not found.");
     }
     const amountMinor = BigInt(data.amountMinor);
+    const policy = await db.corporateExpensePolicy.findUnique({ where: { organizationId } });
+    const policyFlags = evaluateExpensePolicy({ amountMinor, category: data.category }, policy);
     const saved = await db.expense.upsert({
       where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
       update: {},
-      create: { ...data, amountMinor, organizationId, idempotencyKey, currency, employeeId: user.id },
+      create: { ...data, amountMinor, organizationId, idempotencyKey, currency, employeeId: user.id, policyVersion: policy?.version ?? 0, policyFlags },
     });
     const sameRequest =
       saved.employeeId === user.id &&
