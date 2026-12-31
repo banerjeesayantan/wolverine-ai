@@ -10,6 +10,7 @@ import { stableJson, budgetAllocationTotal, summarizeBudgetUsage, safeMinorNumbe
 import { evaluateExpensePolicy } from "@/lib/corporate/expense-policy";
 import { summarizeProjectBudgetUsage } from "@/lib/corporate/project-budgets";
 import { validateReceiptUpload } from "@/lib/security/file-validation";
+import { isVendorStatusTransitionAllowed } from "@/lib/corporate/vendors";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
@@ -711,8 +712,7 @@ async function route(request, path) {
         }
         return current;
       }
-      const transitions = { ACTIVE: ["INACTIVE","UNDER_REVIEW","BLOCKED"], INACTIVE: ["ACTIVE","UNDER_REVIEW","BLOCKED"], UNDER_REVIEW: ["ACTIVE","INACTIVE","BLOCKED"], BLOCKED: ["UNDER_REVIEW","INACTIVE"] };
-      if (!transitions[current.status].includes(data.status)) throw new ApiError(409, "INVALID_VENDOR_STATE", "This vendor status transition is not allowed.");
+      if (!isVendorStatusTransitionAllowed(current.status, data.status)) throw new ApiError(409, "INVALID_VENDOR_STATE", "This vendor status transition is not allowed.");
       const changed = await tx.corporateVendor.updateMany({ where: { id, organizationId, version: data.expectedVersion }, data: { status: data.status, updatedById: user.id, version: { increment: 1 } } });
       if (!changed.count) throw new ApiError(409, "VERSION_CONFLICT", "Vendor changed. Refresh before changing its status.");
       const saved = await tx.corporateVendor.findUnique({ where: { id } });
