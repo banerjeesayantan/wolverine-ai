@@ -107,14 +107,14 @@ async function route(request, path) {
   const organization = await db.organization.upsert({
     where: { ownerId: user.id },
     update: {},
-    create: { ownerId: user.id, name: `${user.name || "My"} workspace` },
+    create: { ownerId: user.id, name: `${user.name || "My"} workspace`, currency: user.baseCurrency },
   });
   const [organizationId, resource, id, action] = path;
-  if (!organizationId) return { data: [{ id: organization.id, name: organization.name, currency: user.baseCurrency }] };
+  if (!organizationId) return { data: [{ id: organization.id, name: organization.name, currency: organization.currency }] };
   if (organizationId !== organization.id) throw new ApiError(403, "FORBIDDEN", "You do not have access to this organization.");
 
   const where = { organizationId };
-  const currency = user.baseCurrency;
+  const currency = organization.currency;
   const query = new URL(request.url).searchParams;
 
   if (write && resource === "departments") {
