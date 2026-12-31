@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   findMembership: vi.fn(),
   groupBy: vi.fn(),
+  findBudgets: vi.fn(),
   requireApiUser: vi.fn(),
   enforceRateLimit: vi.fn(),
 }));
@@ -10,7 +11,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({
   db: {
     organizationMember: { findFirst: mocks.findMembership },
-    expense: { groupBy: mocks.groupBy },
+    expense: { groupBy: mocks.groupBy, findMany: vi.fn().mockResolvedValue([]) },
+    budgetPlan: { findMany: mocks.findBudgets },
   },
 }));
 vi.mock("@/lib/auth/require-api-user", () => ({
@@ -40,6 +42,7 @@ describe("corporate reporting route authorization and period validation", () => 
       organization: { id: organizationId, currency: "USD", timezone: "UTC" },
     });
     mocks.groupBy.mockResolvedValue([]);
+    mocks.findBudgets.mockResolvedValue([]);
   });
 
   it("rejects a user without active membership before querying report data", async () => {
@@ -92,6 +95,47 @@ describe("corporate reporting route authorization and period validation", () => 
     expect(await response.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
     expect(mocks.findMembership).toHaveBeenCalledWith(expect.objectContaining({
       where: { organizationId, userId: user.id, status: "ACTIVE" },
+    }));
+  });
+
+  it("denies a viewer budget creation before querying or mutating budget records", async () => {
+    mocks.findMembership.mockResolvedValue({
+      role: "VIEWER",
+      organization: { id: organizationId, currency: "USD", timezone: "UTC" },
+    });
+    const budgetContext = { params: Promise.resolve({ path: [organizationId, "budgets"] }) };
+    const budgetRequest = new Request(
+      `http://localhost/api/v1/organizations/${organizationId}/budgets`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": "viewer-budget-create" },
+        body: JSON.stringify({
+          name: "FY2026",
+          fiscalYear: 2026,
+          periodStart: "2026-01-01T00:00:00.000Z",
+          periodEnd: "2026-12-31T00:00:00.000Z",
+          totalMinor: 100000,
+          allocations: [],
+        }),
+      },
+    );
+
+    const response = await POST(budgetRequest, budgetContext);
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
+    expect(mocks.findBudgets).not.toHaveBeenCalled();
+  });
+
+  it("scopes budget listing to the active organization membership", async () => {
+    const budgetContext = { params: Promise.resolve({ path: [organizationId, "budgets"] }) };
+    const budgetRequest = new Request(`http://localhost/api/v1/organizations/${organizationId}/budgets`);
+
+    const response = await GET(budgetRequest, budgetContext);
+
+    expect(response.status).toBe(200);
+    expect(mocks.findBudgets).toHaveBeenCalledWith(expect.objectContaining({
+      where: { organizationId },
     }));
   });
 
