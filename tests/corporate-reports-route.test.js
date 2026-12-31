@@ -4,6 +4,8 @@ const mocks = vi.hoisted(() => ({
   findMembership: vi.fn(),
   groupBy: vi.fn(),
   findBudgets: vi.fn(),
+  findDepartments: vi.fn(),
+  findExpenses: vi.fn(),
   requireApiUser: vi.fn(),
   enforceRateLimit: vi.fn(),
 }));
@@ -11,7 +13,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({
   db: {
     organizationMember: { findFirst: mocks.findMembership },
-    expense: { groupBy: mocks.groupBy, findMany: vi.fn().mockResolvedValue([]) },
+    expense: { groupBy: mocks.groupBy, findMany: mocks.findExpenses },
+    department: { findMany: mocks.findDepartments },
     budgetPlan: { findMany: mocks.findBudgets },
   },
 }));
@@ -43,6 +46,8 @@ describe("corporate reporting route authorization and period validation", () => 
     });
     mocks.groupBy.mockResolvedValue([]);
     mocks.findBudgets.mockResolvedValue([]);
+    mocks.findDepartments.mockResolvedValue([]);
+    mocks.findExpenses.mockResolvedValue([]);
   });
 
   it("rejects a user without active membership before querying report data", async () => {
@@ -135,6 +140,21 @@ describe("corporate reporting route authorization and period validation", () => 
 
     expect(response.status).toBe(200);
     expect(mocks.findBudgets).toHaveBeenCalledWith(expect.objectContaining({
+      where: { organizationId },
+    }));
+  });
+
+  it("scopes expense list queries to the authorized organization", async () => {
+    const expenseContext = { params: Promise.resolve({ path: [organizationId, "expenses"] }) };
+    const expenseRequest = new Request(`http://localhost/api/v1/organizations/${organizationId}/expenses`);
+
+    const response = await GET(expenseRequest, expenseContext);
+
+    expect(response.status).toBe(200);
+    expect(mocks.findDepartments).toHaveBeenCalledWith(expect.objectContaining({
+      where: { organizationId },
+    }));
+    expect(mocks.findExpenses).toHaveBeenCalledWith(expect.objectContaining({
       where: { organizationId },
     }));
   });
