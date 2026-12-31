@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   integrationEvents: vi.fn(),
   settingsEvents: vi.fn(),
   assignments: vi.fn(),
+  membershipEvents: vi.fn(),
   users: vi.fn(),
 }));
 
@@ -24,6 +25,7 @@ vi.mock("@/lib/prisma", () => ({
     corporateIntegrationEvent: { findMany: mocks.integrationEvents },
     corporateOrganizationSettingsEvent: { findMany: mocks.settingsEvents },
     corporateApprovalAssignment: { findMany: mocks.assignments },
+    corporateMembershipEvent: { findMany: mocks.membershipEvents },
     user: { findMany: mocks.users },
   },
 }));
@@ -39,7 +41,7 @@ describe("corporate organization activity feed", () => {
     for (const fn of [
       mocks.expenses, mocks.expenseEvents, mocks.receiptUploads, mocks.budgetRevisions,
       mocks.projectBudgetRevisions, mocks.vendorEvents, mocks.integrationEvents,
-      mocks.settingsEvents, mocks.assignments,
+      mocks.settingsEvents, mocks.assignments, mocks.membershipEvents,
     ]) fn.mockResolvedValue([]);
     mocks.users.mockResolvedValue([{ id: "actor-1", name: "Finance Admin" }]);
   });
@@ -98,6 +100,9 @@ describe("corporate organization activity feed", () => {
     expect(mocks.assignments).toHaveBeenCalledWith(expect.objectContaining({
       where: { organizationId },
     }));
+    expect(mocks.membershipEvents).toHaveBeenCalledWith(expect.objectContaining({
+      where: { organizationId }, take: 2,
+    }));
   });
 
   it("applies a resource filter and a stable timestamp/id cursor", async () => {
@@ -143,6 +148,29 @@ describe("corporate organization activity feed", () => {
     expect(mocks.receiptUploads).toHaveBeenCalledWith(expect.objectContaining({
       where: { organizationId },
     }));
+  });
+
+
+  it("includes immutable membership and invitation lifecycle events without exposing invitation secrets", async () => {
+    mocks.membershipEvents.mockResolvedValue([{
+      id: "membership-event-1", createdAt: now, action: "INVITED", actorId: "actor-1",
+      targetUserId: null, invitationId: "invite-1", reason: null,
+      snapshot: { role: "APPROVER", expiresAt: "2027-01-07T10:00:00.000Z" },
+      tokenHash: "must-not-be-selected",
+    }]);
+
+    const result = await getCorporateActivityFeed({ organizationId, resourceType: "membership" });
+
+    expect(result.items[0]).toMatchObject({
+      id: "membership-event-1", resourceType: "membership", action: "INVITED",
+      actor: { id: "actor-1", name: "Finance Admin" },
+      snapshot: { role: "APPROVER", invitationId: "invite-1" },
+    });
+    expect(result.items[0].snapshot).not.toHaveProperty("tokenHash");
+    expect(mocks.membershipEvents).toHaveBeenCalledWith(expect.objectContaining({
+      where: { organizationId }, select: expect.objectContaining({ snapshot: true }),
+    }));
+    expect(mocks.expenses).not.toHaveBeenCalled();
   });
 
   it("rejects malformed cursors, resource filters, and unsafe page sizes", async () => {
