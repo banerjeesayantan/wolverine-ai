@@ -402,6 +402,83 @@ async function route(request, path) {
   const currency = organization.currency;
   const query = new URL(request.url).searchParams;
 
+  if (resource === "settings" && !write) {
+    if (id && id !== "history") throw new ApiError(404, "NOT_FOUND", "Unknown settings endpoint.");
+    if (id === "history") {
+      const events = await db.corporateOrganizationSettingsEvent.findMany({
+        where: { organizationId }, orderBy: { version: "desc" }, take: 100,
+      });
+      return { data: events.map((event) => ({
+        id: event.id, action: event.action, version: event.version,
+        snapshot: event.snapshot, reason: event.reason, actorId: event.actorId, createdAt: event.createdAt,
+      })) };
+    }
+    return { data: {
+      id: organization.id, name: organization.name, currency: organization.currency,
+      timezone: organization.timezone, fiscalYearStartMonth: organization.fiscalYearStartMonth,
+      version: organization.version,
+    } };
+  }
+
+  if (resource === "settings" && write && !id) {
+    if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Only organization owners and admins may change organization settings.");
+    const input = z.object({
+      name: z.string().trim().min(1).max(200),
+      currency: z.string().trim().regex(/^[A-Z]{3}$/),
+      timezone: z.string().trim().min(1).max(100),
+      fiscalYearStartMonth: z.number().int().min(1).max(12),
+      expectedVersion: z.number().int().positive(),
+      reason: z.string().trim().min(1).max(500),
+      idempotencyKey: z.string().trim().min(1).max(200).optional(),
+    }).parse(await request.json());
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: input.timezone });
+    } catch {
+      throw new ApiError(422, "INVALID_TIMEZONE", "Use a valid IANA time-zone identifier.");
+    }
+    const headerKey = request.headers.get("idempotency-key");
+    const idempotencyKey = input.idempotencyKey || headerKey;
+    if (!idempotencyKey) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "An Idempotency-Key is required for organization settings changes.");
+    if (headerKey && input.idempotencyKey && headerKey !== input.idempotencyKey) {
+      throw new ApiError(400, "IDEMPOTENCY_KEY_MISMATCH", "The body and header idempotency keys must match.");
+    }
+    const snapshot = {
+      name: input.name, currency: input.currency, timezone: input.timezone,
+      fiscalYearStartMonth: input.fiscalYearStartMonth,
+      version: input.expectedVersion + 1,
+    };
+    const saved = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
+      const previous = await tx.corporateOrganizationSettingsEvent.findUnique({
+        where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
+      });
+      if (previous) {
+        if (previous.reason !== input.reason || stableJson(previous.snapshot) !== stableJson(snapshot)) {
+          throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for different organization settings.");
+        }
+        return previous.snapshot;
+      }
+      const current = await tx.organization.findUnique({ where: { id: organizationId } });
+      if (!current) throw new ApiError(404, "NOT_FOUND", "Organization not found.");
+      if (current.version !== input.expectedVersion) {
+        throw new ApiError(409, "VERSION_CONFLICT", "Organization settings changed. Refresh before saving.");
+      }
+      const changed = await tx.organization.updateMany({
+        where: { id: organizationId, version: input.expectedVersion },
+        data: {
+          name: input.name, currency: input.currency, timezone: input.timezone,
+          fiscalYearStartMonth: input.fiscalYearStartMonth, version: { increment: 1 },
+        },
+      });
+      if (changed.count !== 1) throw new ApiError(409, "VERSION_CONFLICT", "Organization settings changed. Refresh before saving.");
+      await tx.corporateOrganizationSettingsEvent.create({
+        data: { organizationId, actorId: user.id, action: "UPDATE", version: snapshot.version, snapshot, reason: input.reason, idempotencyKey },
+      });
+      return snapshot;
+    });
+    return { data: saved };
+  }
+
   // Receipt bytes are private organization data. The API stores one validated image
   // per expense and only returns bytes through this authenticated download route.
   if (resource === "expenses" && id && action === "receipt" && request.method === "POST") {
