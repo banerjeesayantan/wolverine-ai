@@ -248,4 +248,72 @@ describe("corporate reporting route authorization and period validation", () => 
     expect(await response.json()).toMatchObject({ error: { code: "UNAUTHENTICATED" } });
     expect(mocks.findMembership).not.toHaveBeenCalled();
   });
+
+  it("exports a bounded organization-scoped CSV for finance administrators", async () => {
+    mocks.findExpenses.mockResolvedValue([{
+      id: "expense-1",
+      expenseDate: new Date("2026-01-12T00:00:00.000Z"),
+      merchant: "Office Supplies",
+      category: "Equipment",
+      amountMinor: 12345n,
+      currency: "USD",
+      status: "approved",
+      businessPurpose: "Team equipment",
+      department: { name: "Engineering" },
+      employee: { email: "member@example.test" },
+      project: { code: "PRJ-1", name: "Platform" },
+      vendor: { code: "VEN-1", name: "Supplier" },
+    }]);
+    const exportContext = { params: Promise.resolve({ path: [organizationId, "reports", "expenses", "export.csv"] }) };
+    const exportRequest = new Request(
+      `http://localhost/api/v1/organizations/${organizationId}/reports/expenses/export.csv?from=2026-01-01&to=2026-01-31`,
+    );
+
+    const response = await GET(exportRequest, exportContext);
+    const csv = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/csv");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("content-disposition")).toContain("2026-01-01-to-2026-01-31.csv");
+    expect(csv).toContain('"amount_minor"');
+    expect(csv).toContain('"12345"');
+    expect(csv).toContain('"Engineering"');
+    expect(mocks.findExpenses).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        organizationId,
+        currency: "USD",
+        expenseDate: {
+          gte: new Date("2026-01-01T00:00:00.000Z"),
+          lt: new Date("2026-02-01T00:00:00.000Z"),
+        },
+      },
+      take: 10001,
+    }));
+  });
+
+  it("denies a viewer from exporting sensitive expense details", async () => {
+    mocks.findMembership.mockResolvedValue({ role: "VIEWER", organization: { id: organizationId, currency: "USD", timezone: "UTC" } });
+    const exportContext = { params: Promise.resolve({ path: [organizationId, "reports", "expenses", "export.csv"] }) };
+    const response = await GET(
+      new Request(`http://localhost/api/v1/organizations/${organizationId}/reports/expenses/export.csv?from=2026-01-01&to=2026-01-31`),
+      exportContext,
+    );
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
+    expect(mocks.findExpenses).not.toHaveBeenCalled();
+  });
+
+  it("validates CSV export date parameters before querying expense data", async () => {
+    const exportContext = { params: Promise.resolve({ path: [organizationId, "reports", "expenses", "export.csv"] }) };
+    const response = await GET(
+      new Request(`http://localhost/api/v1/organizations/${organizationId}/reports/expenses/export.csv?from=2026-02-30&to=2026-03-01`),
+      exportContext,
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: "INVALID_REPORT_PERIOD" } });
+    expect(mocks.findExpenses).not.toHaveBeenCalled();
+  });
 });
