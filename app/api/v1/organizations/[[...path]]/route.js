@@ -3,6 +3,7 @@ import { db } from "@/lib/prisma";
 import { requireApiUser } from "@/lib/auth/require-api-user";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { toSafeError, UnauthorizedError } from "@/lib/errors";
+import { canManageDepartments, canSubmitExpenses, canDecideExpenses } from "@/lib/corporate/permissions";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
@@ -103,21 +104,38 @@ async function route(request, path) {
   const write = request.method === "POST";
   if (write) await enforceRateLimit(clerkUserId);
 
-  // One private workspace per user, created on first use. Members and roles are not modelled yet.
+  // Preserve the legacy owner workspace while recording explicit membership for every access.
   const organization = await db.organization.upsert({
     where: { ownerId: user.id },
     update: {},
     create: { ownerId: user.id, name: `${user.name || "My"} workspace`, currency: user.baseCurrency },
   });
+  await db.organizationMember.upsert({
+    where: { organizationId_userId: { organizationId: organization.id, userId: user.id } },
+    update: {},
+    create: { organizationId: organization.id, userId: user.id, role: "OWNER", status: "ACTIVE" },
+  });
+
+  const memberships = await db.organizationMember.findMany({
+    where: { userId: user.id, status: "ACTIVE" },
+    include: { organization: true },
+    orderBy: { createdAt: "asc" },
+  });
   const [organizationId, resource, id, action] = path;
-  if (!organizationId) return { data: [{ id: organization.id, name: organization.name, currency: organization.currency }] };
-  if (organizationId !== organization.id) throw new ApiError(403, "FORBIDDEN", "You do not have access to this organization.");
+  if (!organizationId) {
+    return { data: memberships.map(({ organization: org, role }) => ({ id: org.id, name: org.name, currency: org.currency, role })) };
+  }
+  const membership = memberships.find((item) => item.organizationId === organizationId);
+  if (!membership) throw new ApiError(403, "FORBIDDEN", "You do not have access to this organization.");
+  const organization = membership.organization;
+  const role = membership.role;
 
   const where = { organizationId };
   const currency = organization.currency;
   const query = new URL(request.url).searchParams;
 
   if (write && resource === "departments") {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage department allocations.");
     const data = departmentInput.parse(await request.json());
     const saved = await db.department.upsert({
       where: { organizationId_name: { organizationId, name: data.name } },
@@ -127,6 +145,7 @@ async function route(request, path) {
     return { data: { ...saved, budgetMinor: Number(saved.budgetMinor) } };
   }
   if (write && resource === "expenses" && !id) {
+    if (!canSubmitExpenses(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot submit expenses.");
     const rawIdempotencyKey = request.headers.get("idempotency-key");
     if (!rawIdempotencyKey) throw new ApiError(400, "INVALID_REQUEST", "Idempotency-Key header is required.");
     const idempotencyKey = text.parse(rawIdempotencyKey);
@@ -155,10 +174,12 @@ async function route(request, path) {
     return { data: expenseDto(saved) };
   }
   if (write && resource === "expenses" && action === "review") {
+    if (!canDecideExpenses(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot decide expenses.");
     const { expense, event } = await review(request, user, organizationId, id);
     return { data: expenseDto(expense), auditEventId: event.id, decidedAt: event.createdAt };
   }
   if (write && resource === "approvals" && action === "decision") {
+    if (!canDecideExpenses(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot decide approvals.");
     const { expense, event } = await review(request, user, organizationId, id);
     return { data: approvalDto(expense), auditEventId: event.id, decidedAt: event.createdAt };
   }
