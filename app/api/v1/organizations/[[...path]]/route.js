@@ -8,6 +8,7 @@ import { canManageDepartments, canManageMembers, canSubmitExpenses, canDecideExp
 import { sendEmail } from "@/lib/email/send-email";
 import { stableJson, budgetAllocationTotal, summarizeBudgetUsage, safeMinorNumber } from "@/lib/corporate/budgets";
 import { evaluateExpensePolicy } from "@/lib/corporate/expense-policy";
+import { validateReceiptUpload } from "@/lib/security/file-validation";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
@@ -138,7 +139,7 @@ function expenseDto(e) {
     ...rest,
     employeeId: e.employeeId,
     amountMinor: minorDto(e.amountMinor),
-    receipt: { state: "missing", fileId: null, fileName: null, contentType: null, sizeBytes: null },
+    receipt: e.receipt ? { state: "available", fileId: e.receipt.id, fileName: e.receipt.fileName, contentType: e.receipt.contentType, sizeBytes: e.receipt.sizeBytes, uploadedAt: e.receipt.createdAt } : { state: "missing", fileId: null, fileName: null, contentType: null, sizeBytes: null },
     policyVersion: e.policyVersion ?? 0,
     policyFlags: Array.isArray(e.policyFlags) ? e.policyFlags : [],
   };
@@ -257,6 +258,45 @@ async function route(request, path) {
   const where = { organizationId };
   const currency = organization.currency;
   const query = new URL(request.url).searchParams;
+
+  // Receipt bytes are private organization data. The API stores one validated image
+  // per expense and only returns bytes through this authenticated download route.
+  if (resource === "expenses" && id && action === "receipt" && request.method === "POST") {
+    const expense = await db.expense.findFirst({ where: { id, organizationId }, select: { id: true, employeeId: true, receipt: { select: { id: true } } } });
+    if (!expense) throw new ApiError(404, "NOT_FOUND", "Expense not found.");
+    if (expense.employeeId !== user.id && !canManageDepartments(role) && !canDecideExpenses(role)) {
+      throw new ApiError(403, "FORBIDDEN", "You cannot attach a receipt to this expense.");
+    }
+    if (expense.receipt) throw new ApiError(409, "RECEIPT_ALREADY_EXISTS", "A receipt is already attached to this expense.");
+    const form = await request.formData();
+    const file = form.get("file");
+    const { buffer, mimeType } = await validateReceiptUpload(file);
+    const suppliedName = typeof file.name === "string" ? file.name : "receipt";
+    const fileName = suppliedName.replace(/[\\/\\r\\n\\0]/g, "_").slice(0, 180) || "receipt";
+    const sha256 = createHash("sha256").update(buffer).digest("hex");
+    const receipt = await db.corporateExpenseReceipt.create({ data: {
+      organizationId, expenseId: id, uploadedById: user.id, fileName,
+      contentType: mimeType, sizeBytes: buffer.length, sha256, data: buffer,
+    }, select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } });
+    return { data: { ...receipt, state: "available", sha256 } };
+  }
+  if (resource === "expenses" && id && action === "receipt" && request.method === "GET") {
+    const receipt = await db.corporateExpenseReceipt.findFirst({
+      where: { expenseId: id, organizationId },
+      select: { fileName: true, contentType: true, data: true, sha256: true },
+    });
+    if (!receipt) throw new ApiError(404, "RECEIPT_NOT_FOUND", "No receipt is attached to this expense.");
+    const safeName = receipt.fileName.replace(/["\\\\\r\n]/g, "_");
+    return new Response(new Uint8Array(receipt.data), { status: 200, headers: {
+      ...Object.fromEntries(corsHeaders(request).entries()),
+      "Content-Type": receipt.contentType,
+      "Content-Disposition": `attachment; filename="${safeName}"`,
+      "Content-Length": String(receipt.data.length),
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+      "X-Receipt-SHA256": receipt.sha256,
+    } });
+  }
 
   if (resource === "policies" && id === "expenses" && !write) {
     if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot view expense policies.");
@@ -643,7 +683,7 @@ async function route(request, path) {
   if (["departments", "expenses", "approvals", "overview"].includes(resource)) {
     [departments, expenses] = await Promise.all([
       db.department.findMany({ where, orderBy: { name: "asc" } }),
-      db.expense.findMany({ where, include: { department: true, employee: true }, orderBy: { createdAt: "desc" } }),
+      db.expense.findMany({ where, include: { department: true, employee: true, receipt: { select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } } }, orderBy: { createdAt: "desc" } }),
     ]);
   }
   const meta = { currency, asOf: new Date() };
@@ -750,7 +790,8 @@ async function route(request, path) {
 async function handle(request, context) {
   try {
     const { path = [] } = await context.params;
-    return reply(await route(request, path), 200, request);
+    const result = await route(request, path);
+    return result instanceof Response ? result : reply(result, 200, request);
   } catch (error) {
     if (error instanceof ApiError) return reply({ error: { code: error.code, message: error.message } }, error.status, request);
     if (error instanceof UnauthorizedError) return reply({ error: { code: "UNAUTHENTICATED", message: error.message } }, 401, request);
