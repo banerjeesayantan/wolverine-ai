@@ -1067,7 +1067,13 @@ async function route(request, path) {
     const projectWhere = { organizationId, ...(id ? { id } : {}), ...(query.get("status") ? { status: query.get("status") } : {}) };
     const projects = await db.corporateProject.findMany({ where: projectWhere, include: { department: true, owner: true, budgets: { orderBy: { fiscalYear: "desc" }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } } }, orderBy: [{ updatedAt: "desc" }], take: 100 });
     if (id && !projects.length) throw new ApiError(404, "NOT_FOUND", "Project not found.");
-    return id ? { data: corporateProjectDto(projects[0]) } : { data: projects.map(corporateProjectDto), meta };
+    const hydrated = await Promise.all(projects.map(async project => ({
+      ...project,
+      budgets: await Promise.all((project.budgets || []).map(async budget => ({
+        ...budget, performance: await loadProjectBudgetUsage(budget),
+      }))),
+    })));
+    return id ? { data: corporateProjectDto(hydrated[0]) } : { data: hydrated.map(corporateProjectDto), meta };
   }
   if (resource === "project-budgets") {
     const budgets = await db.corporateProjectBudget.findMany({ where: { organizationId, ...(id ? { id } : {}), ...(query.get("projectId") ? { projectId: query.get("projectId") } : {}) }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } }, orderBy: [{ fiscalYear: "desc" }, { createdAt: "desc" }], take: 100 });
