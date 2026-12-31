@@ -178,7 +178,7 @@ describe("corporate membership lifecycle route", () => {
       role: "OWNER",
       organization: { id: organizationId, currency: "USD", timezone: "UTC" },
     });
-    mocks.organizationFindFirst.mockResolvedValue({ id: organizationId, ownerId: actor.id });
+    mocks.organizationFindFirst.mockResolvedValueOnce({ id: organizationId, ownerId: actor.id }).mockResolvedValueOnce(null);
     mocks.organizationUpdateMany.mockResolvedValue({ count: 1 });
     mocks.txFindFirst.mockResolvedValue({ ...member, status: "ACTIVE", role: "ADMIN" });
     const request = new Request(`http://localhost/api/v1/organizations/${organizationId}/members/${member.id}/transfer-ownership`, {
