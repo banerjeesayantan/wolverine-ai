@@ -213,7 +213,7 @@ async function route(request, path) {
         return { departmentId: d.id, name: d.name, allocatedBudget: money(Number(d.budgetMinor)), spentAmount: money(used), utilizationPercent: pct(used, Number(d.budgetMinor)) };
       }),
       recentExpenses: expenses.filter((e) => filter === "all" || e.status === filter).slice(0, limit).map((e) => ({
-        expenseId: e.id, employee: { userId: user.id, displayName: user.name || user.email },
+        expenseId: e.id, employee: { userId: e.employeeId, displayName: e.employee?.name || e.employee?.email || "Workspace member" },
         department: { departmentId: e.departmentId, name: e.department.name },
         category: e.category, submittedAt: e.createdAt, amount: money(Number(e.amountMinor)), status: e.status,
       })),
