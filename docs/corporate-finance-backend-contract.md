@@ -62,12 +62,27 @@ Invitation tokens are generated with cryptographically secure randomness, stored
 | GET | `/api/v1/organizations/{organizationId}/approvals` | List expense approval queue | Expense approvals only; no configurable approval policies |
 | POST | `/api/v1/organizations/{organizationId}/approvals/{approvalId}/decision` | Decide an expense approval | Uses version check and append-only decision event |
 
+## Corporate budget API
+
+Budget plans are organization-owned and separate from the legacy personal-finance `Budget` model. All writes require an active organization membership with a finance-administration role, an `Idempotency-Key`, and server-side validation. Money is stored as PostgreSQL `BIGINT` minor units.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/organizations/:organizationId/budgets` | List budget plans for the organization |
+| GET | `/api/v1/organizations/:organizationId/budgets/:budgetId` | Read a plan and its immutable revision history |
+| POST | `/api/v1/organizations/:organizationId/budgets` | Create a draft plan with fiscal period and department allocations |
+| POST | `/api/v1/organizations/:organizationId/budgets/:budgetId/revise` | Revise a draft or active plan using an expected version and reason |
+| POST | `/api/v1/organizations/:organizationId/budgets/:budgetId/activate` | Activate a draft plan using an expected version |
+| POST | `/api/v1/organizations/:organizationId/budgets/:budgetId/close` | Close an active plan using an expected version |
+
+Each plan records its organization, fiscal year, period, currency, total, lifecycle status, creator, and optimistic version. Department allocations must reference departments in the same organization, be unique within the plan, and not exceed the plan total. Each creation, revision, activation, and closure writes an immutable `BudgetRevision` snapshot with actor, reason, idempotency key, and version. A stale expected version returns `409 VERSION_CONFLICT`; closed plans cannot be revised or reactivated. The API exposes integer minor units only and never uses floating-point arithmetic for budget totals.
+
 ## Frontend surface-to-domain map
 
 | Frontend surface | Required backend domain | Current status |
 |---|---|---|
 | Overview | Organization, currency, budgets, departments, expenses, period aggregates | Partial: summary and department allocation endpoint exists |
-| Budgets | Budget plans, periods, allocations, revisions, actuals | Not implemented as a complete domain |
+| Budgets | Budget plans, periods, allocations, revisions, actuals | Partial: versioned plans, department allocations, lifecycle, and immutable revision snapshots implemented; budget actuals/commitments and integration coverage remain |
 | Expenses | Expense, receipt metadata/storage, employee, department, policy evaluation, audit | Partial: expense records and decisions exist; receipt workflow and policy engine do not |
 | Approvals | Approval request, policy/routing, reviewer assignment, decision history | Partial: expense decision queue only |
 | Notifications | Notification preferences, delivery state, read state, event source | Not implemented |
@@ -103,12 +118,13 @@ Do not add speculative columns to the legacy personal-finance tables to represen
 
 ## Required implementation order
 
-1. **Tenant foundation:** organization currency/fiscal calendar, membership persistence, role matrix and server-side role checks. Invitation lifecycle, member administration, and comprehensive cross-tenant integration tests remain release gates.
-2. **Financial core:** budgets, allocations, departments, projects, expense lifecycle, receipt metadata and immutable audit events.
-3. **Approvals:** configurable approval policies, reviewer routing, versioned decisions, delegation and idempotency.
-4. **Operations:** vendors, notifications, organization settings and activity feed.
-5. **Intelligence:** deterministic organization-scoped analytics, report snapshots, evidence-backed insights and approved agent tools.
-6. **Frontend integration:** typed contract parity, Clerk token provider, loading/empty/error states, authenticated E2E coverage and preview deployment.
+1. **Tenant foundation:** organization currency/fiscal calendar, membership persistence, role matrix, server-side role checks, invitation lifecycle, and member administration. Comprehensive cross-tenant integration tests remain a release gate.
+2. **Financial core:** versioned corporate budget plans, fiscal periods, department allocations, lifecycle transitions, and immutable revision snapshots are implemented in progress; budget actuals, commitments, receipt metadata, and expense audit expansion remain.
+3. **Financial core expansion:** budget actuals and commitments, projects, receipt metadata, and immutable expense audit events.
+4. **Approvals:** configurable approval policies, reviewer routing, versioned decisions, delegation and idempotency.
+5. **Operations:** vendors, notifications, organization settings and activity feed.
+6. **Intelligence:** deterministic organization-scoped analytics, report snapshots, evidence-backed insights and approved agent tools.
+7. **Frontend integration:** typed contract parity, Clerk token provider, loading/empty/error states, authenticated E2E coverage and preview deployment.
 
 ## Release gates
 
