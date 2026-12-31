@@ -203,13 +203,21 @@ async function route(request, path) {
         pendingCount: pending.length,
         pendingAmount: { amountMinor: sum(pending), currency },
         approvedCount: expenses.filter((e) => e.status === "approved").length,
-        flaggedPendingCount: 0,
+        flaggedPendingCount: expenses.filter((e) => e.status === "flagged").length,
       },
     };
   }
   if (resource === "overview") {
-    const year = new Date().getUTCFullYear();
-    const approved = expenses.filter((e) => e.status === "approved" && e.expenseDate.getUTCFullYear() === year);
+    const now = new Date();
+    const fiscalStartMonth = Math.min(12, Math.max(1, Number(organization.fiscalYearStartMonth) || 1));
+    const currentYear = now.getUTCFullYear();
+    const fiscalStartYear = now.getUTCMonth() + 1 >= fiscalStartMonth ? currentYear : currentYear - 1;
+    const periodStart = new Date(Date.UTC(fiscalStartYear, fiscalStartMonth - 1, 1));
+    const periodEnd = new Date(Date.UTC(fiscalStartYear + 1, fiscalStartMonth - 1, 1) - 1);
+    const periodLabel = fiscalStartMonth === 1 ? String(fiscalStartYear) : `${fiscalStartYear}/${fiscalStartYear + 1}`;
+    const approved = expenses.filter((e) =>
+      e.status === "approved" && e.expenseDate >= periodStart && e.expenseDate <= periodEnd
+    );
     const total = sum(departments, "budgetMinor");
     const spent = sum(approved);
     const money = (amountMinor) => ({ amountMinor, currency });
@@ -217,7 +225,7 @@ async function route(request, path) {
     const limit = Math.min(50, Math.max(1, Number(query.get("recentExpenseLimit")) || 5));
     return {
       organizationId, generatedAt: meta.asOf,
-      period: { label: String(year), startsAt: `${year}-01-01T00:00:00Z`, endsAt: `${year}-12-31T23:59:59Z` },
+      period: { label: periodLabel, startsAt: periodStart.toISOString(), endsAt: periodEnd.toISOString() },
       summary: {
         totalBudget: money(total), totalSpent: money(spent), remainingBudget: money(total - spent),
         utilizationPercent: pct(spent, total),
