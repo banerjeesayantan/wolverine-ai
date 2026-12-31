@@ -439,6 +439,7 @@ enum OrganizationMemberStatus {
   ACTIVE
   INVITED
   SUSPENDED
+  REMOVED
 }
 
 enum OrganizationInvitationRole {
