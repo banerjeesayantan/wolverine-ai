@@ -69,13 +69,13 @@ Budget plans are organization-owned and separate from the legacy personal-financ
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/v1/organizations/:organizationId/budgets` | List budget plans for the organization |
-| GET | `/api/v1/organizations/:organizationId/budgets/:budgetId` | Read a plan and its immutable revision history |
+| GET | `/api/v1/organizations/:organizationId/budgets/:budgetId` | Read a plan, live actuals/commitments, and immutable revision history |
 | POST | `/api/v1/organizations/:organizationId/budgets` | Create a draft plan with fiscal period and department allocations |
 | POST | `/api/v1/organizations/:organizationId/budgets/:budgetId/revise` | Revise a draft or active plan using an expected version and reason |
 | POST | `/api/v1/organizations/:organizationId/budgets/:budgetId/activate` | Activate a draft plan using an expected version |
 | POST | `/api/v1/organizations/:organizationId/budgets/:budgetId/close` | Close an active plan using an expected version |
 
-Each plan records its organization, fiscal year, period, currency, total, lifecycle status, creator, and optimistic version. Department allocations must reference departments in the same organization, be unique within the plan, and not exceed the plan total. Each creation, revision, activation, and closure writes an immutable `BudgetRevision` snapshot with action type, lifecycle status, actor, reason, idempotency key, and version. A stale expected version returns `409 VERSION_CONFLICT`; closed plans cannot be revised or reactivated. The API exposes integer minor units only and never uses floating-point arithmetic for budget totals.
+Each plan records its organization, fiscal year, period, currency, total, lifecycle status, creator, and optimistic version. Department allocations must reference departments in the same organization, be unique within the plan, and not exceed the plan total. Each creation, revision, activation, and closure writes an immutable `BudgetRevision` snapshot with action type, lifecycle status, actor, reason, idempotency key, and version. A stale expected version returns `409 VERSION_CONFLICT`; closed plans cannot be revised or reactivated. The API exposes integer minor units only and never uses floating-point arithmetic for budget totals. Budget reads also calculate live performance from organization expenses within the plan's inclusive expense-date period and currency: approved expenses are actuals; pending, in-review, and changes-requested expenses are commitments; rejected expenses are excluded. The response includes total actuals, commitments, remaining budget, utilization, unallocated usage, and per-department allocation/actual/commitment/remaining values. These figures are derived from the expense ledger at read time, not duplicated into mutable counters, so approval decisions immediately affect the next budget read. Values that cannot be represented safely as JSON integers fail with an explicit range error instead of being rounded.
 
 ## Frontend surface-to-domain map
 
