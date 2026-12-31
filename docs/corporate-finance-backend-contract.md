@@ -31,6 +31,23 @@ The corporate API must never fabricate a value to fill a frontend card. Missing 
 - Reusing an idempotency key with a different decision payload returns `409 IDEMPOTENCY_KEY_REUSED`.
 - All writes are validated server-side and rate-limited.
 
+## Organization membership API
+
+All endpoints below require an authenticated Wolverine user. Organization-scoped endpoints require an active membership; the server derives the caller's role from the database and never trusts a role supplied by the client.
+
+| Method | Endpoint | Purpose | Access |
+|---|---|---|---|
+| GET | `/api/v1/organizations` | Discover active organization memberships; creates the user's legacy owner workspace only when needed | Authenticated |
+| GET | `/api/v1/organizations/:organizationId/members` | List organization members and their status | Active member |
+| GET | `/api/v1/organizations/:organizationId/invitations` | List invitation metadata (never returns token hashes) | Owner / Admin |
+| POST | `/api/v1/organizations/:organizationId/invitations` | Invite an email address with a non-owner role; sends a seven-day, one-use invitation | Owner / Admin |
+| POST | `/api/v1/organizations/invitations/accept` | Accept an invitation using a request-body token; signed-in email must match | Authenticated invitee |
+| POST | `/api/v1/organizations/:organizationId/invitations/:invitationId/revoke` | Revoke a pending invitation | Owner / Admin |
+| POST | `/api/v1/organizations/:organizationId/members/:memberId/role` | Change a member role; only the owner can grant Admin | Owner / Admin |
+| POST | `/api/v1/organizations/:organizationId/members/:memberId/suspend` | Suspend member access; owner and self-suspension are blocked | Owner / Admin |
+
+Invitation tokens are generated with cryptographically secure randomness, stored only as SHA-256 hashes, expire after seven days, are accepted transactionally once, and are bound to the invited email address. The invitation database enum deliberately excludes the OWNER role. If email delivery fails, the invitation is revoked rather than left usable.
+
 ## Implemented endpoints
 
 | Method | Path | Purpose | Current limitations |
@@ -58,7 +75,7 @@ The corporate API must never fabricate a value to fill a frontend card. Missing 
 | Reports & Analytics | Versioned report definitions, period snapshots, exports, currency-safe aggregates | Not implemented as a corporate API |
 | Financial Insights | Evidence-backed insight records and provenance | Personal-finance insights exist; corporate organization-scoped insight API is not implemented |
 | Departments | Department, cost center, manager, allocation, status | Partial: name and budget only |
-| Team & Access | Organization members, invitations, roles, permission checks | Partial: membership persistence and role checks exist; invitation and member-management endpoints remain pending |
+| Team & Access | Organization members, invitations, roles, permission checks | Partial: membership persistence and role checks exist; invitation and member-management endpoints are implemented; authenticated end-to-end tests remain pending |
 | Project Budgets | Projects, project allocations, commitments, actuals | Not implemented |
 | Vendor Management | Vendors, payment terms, categories, risk/compliance metadata | Not implemented |
 | Settings | Organization profile, fiscal calendar, currency, policies, integrations | Not implemented |
