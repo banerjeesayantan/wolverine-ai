@@ -298,6 +298,27 @@ model Organization {
   projects                CorporateProject[]
   projectBudgets          CorporateProjectBudget[]
   vendors                 CorporateVendor[]
+  settingsEvents          CorporateOrganizationSettingsEvent[]
+  version                 Int          @default(1)
+}
+
+
+model CorporateOrganizationSettingsEvent {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actorId        String
+  action         String       @default("UPDATE")
+  version        Int
+  snapshot       Json
+  reason         String       @db.VarChar(500)
+  idempotencyKey String
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, version])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, createdAt])
+  @@map("corporate_organization_settings_events")
 }
 
 model OrganizationMember {
