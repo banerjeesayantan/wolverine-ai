@@ -107,11 +107,15 @@ CREATE TRIGGER corporate_project_budget_tenant_guard BEFORE INSERT OR UPDATE OF 
 
 CREATE FUNCTION enforce_corporate_expense_project_tenant() RETURNS trigger AS $$
 BEGIN
-  IF NEW."projectId" IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM "corporate_projects" p
-    WHERE p."id"=NEW."projectId" AND p."organizationId"=NEW."organizationId" AND p."departmentId"=NEW."departmentId"
-  ) THEN
-    RAISE EXCEPTION 'Expense project must belong to the same organization and department' USING ERRCODE='23514';
+  IF NEW."projectId" IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtext(NEW."projectId"));
+    IF NOT EXISTS (
+      SELECT 1 FROM "corporate_projects" p
+      WHERE p."id"=NEW."projectId" AND p."organizationId"=NEW."organizationId"
+        AND p."departmentId"=NEW."departmentId" AND p."status" NOT IN ('COMPLETED','CANCELLED')
+    ) THEN
+      RAISE EXCEPTION 'Expense project must be open and belong to the same organization and department' USING ERRCODE='23514';
+    END IF;
   END IF;
   RETURN NEW;
 END;
