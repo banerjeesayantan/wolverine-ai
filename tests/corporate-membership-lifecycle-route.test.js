@@ -1,0 +1,128 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  txFindFirst: vi.fn(),
+  updateMany: vi.fn(),
+  createEvent: vi.fn(),
+  requireApiUser: vi.fn(),
+  enforceRateLimit: vi.fn(),
+  transaction: vi.fn(),
+}));
+
+vi.mock("@/lib/prisma", () => ({
+  db: {
+    organizationMember: { findFirst: mocks.findFirst },
+    $transaction: mocks.transaction,
+  },
+}));
+vi.mock("@/lib/auth/require-api-user", () => ({ requireApiUser: mocks.requireApiUser }));
+vi.mock("@/lib/security/rate-limit", () => ({ enforceRateLimit: mocks.enforceRateLimit }));
+vi.mock("@/lib/email/send-email", () => ({ sendEmail: vi.fn() }));
+
+import { POST } from "@/app/api/v1/organizations/[[...path]]/route";
+
+const organizationId = "org-membership-lifecycle";
+const actor = { id: "user-admin", email: "admin@example.test" };
+const member = {
+  id: "member-1", organizationId, userId: "user-target",
+  role: "EMPLOYEE", status: "SUSPENDED",
+};
+
+function makeRequest(action) {
+  return new Request(
+    `http://localhost/api/v1/organizations/${organizationId}/members/${member.id}/${action}`,
+    { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
+  );
+}
+
+const context = (action) => ({
+  params: Promise.resolve({ path: [organizationId, "members", member.id, action] }),
+});
+
+describe("corporate membership lifecycle route", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.requireApiUser.mockResolvedValue({ user: actor, clerkUserId: "clerk-admin" });
+    mocks.enforceRateLimit.mockResolvedValue(undefined);
+    mocks.findFirst.mockResolvedValue({
+      role: "ADMIN",
+      organization: { id: organizationId, currency: "USD", timezone: "UTC" },
+    });
+    mocks.txFindFirst.mockResolvedValue(member);
+    mocks.updateMany.mockResolvedValue({ count: 1 });
+    mocks.createEvent.mockResolvedValue({ id: "event-1" });
+    mocks.transaction.mockImplementation(async (callback) => callback({
+      organizationMember: {
+        findFirst: mocks.txFindFirst,
+        updateMany: mocks.updateMany,
+      },
+      corporateMembershipEvent: { create: mocks.createEvent },
+    }));
+  });
+
+  it("reactivates a suspended member and writes the audit event in the same transaction", async () => {
+    mocks.txFindFirst
+      .mockResolvedValueOnce(member)
+      .mockResolvedValueOnce({ ...member, status: "ACTIVE" });
+
+    const response = await POST(makeRequest("reactivate"), context("reactivate"));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: { id: member.id, status: "ACTIVE" } });
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: { id: member.id, organizationId, status: "SUSPENDED" },
+      data: { status: "ACTIVE" },
+    });
+    expect(mocks.createEvent).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        organizationId, actorId: actor.id, targetUserId: member.userId,
+        action: "MEMBER_REACTIVATED",
+        snapshot: { role: "EMPLOYEE", previousStatus: "SUSPENDED", status: "ACTIVE" },
+      }),
+    });
+  });
+
+  it("rejects reactivation when the member is already active", async () => {
+    mocks.txFindFirst.mockResolvedValue({ ...member, status: "ACTIVE" });
+
+    const response = await POST(makeRequest("reactivate"), context("reactivate"));
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "MEMBER_NOT_SUSPENDED" } });
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+    expect(mocks.createEvent).not.toHaveBeenCalled();
+  });
+
+  it("does not write an audit event when a concurrent transition wins", async () => {
+    mocks.updateMany.mockResolvedValue({ count: 0 });
+
+    const response = await POST(makeRequest("reactivate"), context("reactivate"));
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "MEMBER_CHANGED_CONCURRENTLY" } });
+    expect(mocks.createEvent).not.toHaveBeenCalled();
+  });
+
+  it("denies viewers before opening a membership mutation transaction", async () => {
+    mocks.findFirst.mockResolvedValue({
+      role: "VIEWER",
+      organization: { id: organizationId, currency: "USD", timezone: "UTC" },
+    });
+
+    const response = await POST(makeRequest("reactivate"), context("reactivate"));
+
+    expect(response.status).toBe(403);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("blocks reactivation of the organization owner", async () => {
+    mocks.txFindFirst.mockResolvedValue({ ...member, role: "OWNER" });
+
+    const response = await POST(makeRequest("reactivate"), context("reactivate"));
+
+    expect(response.status).toBe(404);
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+    expect(mocks.createEvent).not.toHaveBeenCalled();
+  });
+});
