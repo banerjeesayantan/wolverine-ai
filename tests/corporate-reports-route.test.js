@@ -328,4 +328,46 @@ describe("corporate reporting route authorization and period validation", () => 
     expect(await response.json()).toMatchObject({ error: { code: "EXPORT_TOO_LARGE" } });
     expect(mocks.findExpenses).toHaveBeenCalledWith(expect.objectContaining({ take: 10001 }));
   });
+
+  it("aggregates budget usage in PostgreSQL instead of loading matching expenses", async () => {
+    mocks.findBudgets.mockResolvedValue([{
+      id: "budget-1", organizationId, name: "FY2026", fiscalYear: 2026,
+      periodStart: new Date("2026-01-01T00:00:00.000Z"),
+      periodEnd: new Date("2026-12-31T00:00:00.000Z"),
+      currency: "USD", totalMinor: 10000n, status: "ACTIVE", version: 1,
+      createdById: user.id, createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+      allocations: [{ id: "allocation-1", departmentId: "dept-a", allocatedMinor: 8000n, department: { name: "Engineering" } }],
+      revisions: [{ version: 1, reason: "Initial", actorId: user.id, createdAt: new Date("2026-01-01T00:00:00.000Z") }],
+    }]);
+    mocks.groupBy.mockResolvedValue([
+      { departmentId: "dept-a", status: "approved", _sum: { amountMinor: 2500n } },
+      { departmentId: "dept-a", status: "pending", _sum: { amountMinor: 1000n } },
+      { departmentId: "dept-b", status: "flagged", _sum: { amountMinor: 500n } },
+    ]);
+    const budgetContext = { params: Promise.resolve({ path: [organizationId, "budgets"] }) };
+    const response = await GET(
+      new Request(`http://localhost/api/v1/organizations/${organizationId}/budgets`),
+      budgetContext,
+    );
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.data[0].performance).toMatchObject({
+      actualMinor: 2500,
+      committedMinor: 1500,
+      remainingMinor: 6000,
+      unallocatedActualMinor: 0,
+      unallocatedCommittedMinor: 500,
+    });
+    expect(mocks.groupBy).toHaveBeenCalledWith(expect.objectContaining({
+      by: ["departmentId", "status"],
+      where: expect.objectContaining({
+        organizationId,
+        currency: "USD",
+        status: { in: ["approved", "pending", "in_review", "flagged"] },
+      }),
+    }));
+    expect(mocks.findExpenses).not.toHaveBeenCalled();
+  });
 });
