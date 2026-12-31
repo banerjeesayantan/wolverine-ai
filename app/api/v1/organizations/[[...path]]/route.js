@@ -135,7 +135,7 @@ async function loadBudgetUsage(plan) {
 }
 
 function expenseDto(e) {
-  const { idempotencyKey, department, employee, events, ...rest } = e;
+  const { idempotencyKey, department, employee, events, approvalAssignments, ...rest } = e;
   return {
     ...rest,
     employeeId: e.employeeId,
@@ -739,6 +739,25 @@ async function route(request, path) {
     (!query.get("departmentId") || e.departmentId === query.get("departmentId")) &&
     (!q || `${e.id} ${e.merchant} ${e.category} ${e.businessPurpose} ${e.department.name}`.toLowerCase().includes(q));
 
+  if (resource === "approvals" && id && action === "assignments" && !write) {
+    const expense = await db.expense.findFirst({ where: { id, organizationId }, select: { id: true } });
+    if (!expense) throw new ApiError(404, "NOT_FOUND", "Approval not found.");
+    const assignments = await db.corporateApprovalAssignment.findMany({
+      where: { expenseId: id, organizationId },
+      include: {
+        reviewer: { select: { id: true, name: true, email: true } },
+        assignedBy: { select: { id: true, name: true, email: true } },
+        delegatedFrom: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    });
+    return { data: assignments.map((a) => ({
+      id: a.id, status: a.status, reason: a.reason, createdAt: a.createdAt,
+      reviewer: { userId: a.reviewerId, name: a.reviewer.name || a.reviewer.email },
+      assignedBy: { userId: a.assignedById, name: a.assignedBy.name || a.assignedBy.email },
+      delegatedFrom: a.delegatedFrom ? { userId: a.delegatedFrom.id, name: a.delegatedFrom.name || a.delegatedFrom.email } : null,
+    })) };
+  }
   if (resource === "budgets" && id) {
     const plan = await db.budgetPlan.findFirst({
       where: { id, organizationId },
