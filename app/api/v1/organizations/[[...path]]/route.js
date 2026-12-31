@@ -453,7 +453,7 @@ async function route(request, path) {
         where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
       });
       if (previous) {
-        if (previous.reason !== input.reason || stableJson(previous.snapshot) !== stableJson(snapshot)) {
+        if (previous.reason !== input.reason || JSON.stringify(stableJson(previous.snapshot)) !== JSON.stringify(stableJson(snapshot))) {
           throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for different organization settings.");
         }
         return previous.snapshot;
