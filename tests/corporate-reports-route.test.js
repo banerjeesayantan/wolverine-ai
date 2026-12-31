@@ -164,9 +164,8 @@ describe("corporate reporting route authorization and period validation", () => 
     const response = await GET(expenseRequest, expenseContext);
 
     expect(response.status).toBe(200);
-    expect(mocks.findDepartments).toHaveBeenCalledWith(expect.objectContaining({
-      where: { organizationId },
-    }));
+    // Expense lists no longer fetch the department directory as an unused side query.
+    expect(mocks.findDepartments).not.toHaveBeenCalled();
     expect(mocks.findExpenses).toHaveBeenCalledWith(expect.objectContaining({
       where: { organizationId },
     }));
