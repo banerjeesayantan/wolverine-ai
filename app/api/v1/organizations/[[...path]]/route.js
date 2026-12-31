@@ -643,7 +643,7 @@ async function route(request, path) {
           defaultCurrency, riskLevel, idempotencyKey, createdById: user.id, updatedById: user.id,
         },
       });
-      const eventKey = `create:${idempotencyKey}`;
+      const eventKey = idempotencyKey;
       const event = await tx.corporateVendorEvent.findUnique({ where: { vendorId_idempotencyKey: { vendorId: vendor.id, idempotencyKey: eventKey } } });
       const original = event?.snapshot || corporateVendorDto(vendor);
       const sameRequest = original.code === data.code && original.name === data.name &&
