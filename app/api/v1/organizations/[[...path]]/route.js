@@ -774,7 +774,7 @@ async function route(request, path) {
         if (previous.reason !== input.reason || JSON.stringify(stableJson(previous.snapshot)) !== JSON.stringify(stableJson(snapshot))) {
           throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different integration request.");
         }
-        return previous.integration;
+        return { id: previous.integrationId, ...previous.snapshot, version: previous.version };
       }
       const existing = await tx.corporateIntegrationConnection.findUnique({
         where: { organizationId_providerKey: { organizationId, providerKey: input.providerKey } },
@@ -784,7 +784,7 @@ async function route(request, path) {
         if (existing.status !== "CANCELLED") throw new ApiError(409, "INTEGRATION_ALREADY_EXISTS", "An integration request or connection already exists for this provider.");
         integration = await tx.corporateIntegrationConnection.update({
           where: { id: existing.id },
-          data: { category: input.category, displayName: input.displayName, status: "REQUESTED", version: { increment: 1 }, updatedById: user.id, idempotencyKey: headerKey },
+          data: { category: input.category, displayName: input.displayName, status: "REQUESTED", version: { increment: 1 }, requestedById: user.id, updatedById: user.id, idempotencyKey: headerKey },
         });
       } else {
         integration = await tx.corporateIntegrationConnection.create({
@@ -799,9 +799,9 @@ async function route(request, path) {
           idempotencyKey: headerKey,
         },
       });
-      return integration;
+      return { id: integration.id, ...snapshot, version: integration.version };
     });
-    return { data: { id: saved.id, organizationId, providerKey: saved.providerKey, category: saved.category, displayName: saved.displayName, status: saved.status, connectionEstablished: false, version: saved.version } };
+    return { data: { id: saved.id, organizationId, providerKey: saved.providerKey, category: saved.category, displayName: saved.displayName, status: saved.status, connectionEstablished: saved.status === "CONNECTED", version: saved.version } };
   }
 
   if (resource === "integrations" && write && id && action === "cancel") {
@@ -819,7 +819,7 @@ async function route(request, path) {
         if (previous.integrationId !== id || previous.reason !== input.reason || previous.action !== "CANCELLED") {
           throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for another operation.");
         }
-        return previous.integration;
+        return { id: previous.integrationId, ...previous.snapshot, version: previous.version };
       }
       const current = await tx.corporateIntegrationConnection.findFirst({ where: { id, organizationId } });
       if (!current) throw new ApiError(404, "NOT_FOUND", "Integration request not found.");
@@ -836,9 +836,9 @@ async function route(request, path) {
           idempotencyKey: headerKey,
         },
       });
-      return updated;
+      return { id: updated.id, status: updated.status, version: updated.version };
     });
-    return { data: { id: saved.id, status: saved.status, version: saved.version, connectionEstablished: false } };
+    return { data: { id: saved.id, status: saved.status, version: saved.version, connectionEstablished: saved.status === "CONNECTED" } };
   }
 
   if (write && resource === "vendors" && !id) {
