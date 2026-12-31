@@ -56,8 +56,10 @@ Invitation tokens are generated with cryptographically secure randomness, stored
 | GET | `/api/v1/organizations/{organizationId}/overview` | Budget/spend summary, department allocation, recent expenses | Based on corporate department budgets and approved expenses; current-year aggregate |
 | GET | `/api/v1/organizations/{organizationId}/departments` | List departments | Basic records only |
 | POST | `/api/v1/organizations/{organizationId}/departments` | Create or update a department allocation | Upsert by department name; no manager/team assignment |
-| GET | `/api/v1/organizations/{organizationId}/expenses` | List expenses and status summary | Basic list/filter; no receipt storage or advanced cursor pagination |
+| GET | `/api/v1/organizations/{organizationId}/expenses` | List expenses and status summary | Basic list/filter; includes receipt metadata when attached; no advanced cursor pagination |
 | POST | `/api/v1/organizations/{organizationId}/expenses` | Submit an expense | One submitting user, department required, idempotent create |
+| POST | `/api/v1/organizations/{organizationId}/expenses/{expenseId}/receipt` | Attach one validated receipt image to an expense (multipart field `file`) | Submitter or finance/approval role; JPEG, PNG, WebP; max 5 MB; one receipt per expense |
+| GET | `/api/v1/organizations/{organizationId}/expenses/{expenseId}/receipt` | Download the private receipt image | Any active member of the organization; authenticated, private/no-store response |
 | POST | `/api/v1/organizations/{organizationId}/expenses/{expenseId}/review` | Approve, reject, or request changes | Role-gated approver/finance roles; no configurable routing policy yet |
 | GET | `/api/v1/organizations/{organizationId}/approvals` | List expense approval queue | Expense approvals only; no configurable approval policies |
 | POST | `/api/v1/organizations/{organizationId}/approvals/{approvalId}/decision` | Decide an expense approval | Uses version check and append-only decision event |
@@ -83,7 +85,7 @@ Each plan records its organization, fiscal year, period, currency, total, lifecy
 |---|---|---|
 | Overview | Organization, currency, budgets, departments, expenses, period aggregates | Partial: summary and department allocation endpoint exists |
 | Budgets | Budget plans, periods, allocations, revisions, actuals | Partial: versioned plans, department allocations, lifecycle, and immutable revision snapshots implemented; budget actuals/commitments and integration coverage remain |
-| Expenses | Expense, receipt metadata/storage, employee, department, policy evaluation, audit | Partial: expense records and decisions exist; receipt workflow and policy engine do not |
+| Expenses | Expense, receipt metadata/storage, employee, department, policy evaluation, audit | Partial: expense records and decisions exist; receipt upload/download and policy evaluation now exist; advanced audit expansion does not |
 | Approvals | Approval request, policy/routing, reviewer assignment, decision history | Partial: expense decision queue only |
 | Notifications | Notification preferences, delivery state, read state, event source | Not implemented |
 | AI Personal Assistant | Organization-scoped tools, evidence snapshots, agent runs, approvals | Existing personal-finance agent runtime is not yet exposed as a corporate tenant API |
@@ -116,7 +118,7 @@ The corporate bounded context should evolve around these organization-owned reso
 
 Do not add speculative columns to the legacy personal-finance tables to represent corporate concepts. Keep corporate models in a clearly named schema section and corporate services under `services/corporate/`.
 
-## Expense policy API
+## Corporate expense receipts API\n\nReceipt uploads are organization-scoped and require an authenticated active member. The submitter may attach a receipt to their own expense; finance administrators and approvers may attach one to an expense in their organization. Uploads are multipart form data with the `file` field. The server validates actual file signatures (not the browser MIME claim), accepts JPEG/PNG/WebP only, and caps each file at 5 MB. Only one receipt may be attached to an expense; a second upload returns `409 RECEIPT_ALREADY_EXISTS`. Expense list responses expose metadata only (`fileId`, file name, content type, size, upload timestamp); receipt bytes are never embedded in expense JSON. The download endpoint re-checks organization membership and returns an attachment with `private, no-store` caching and `nosniff`. PostgreSQL stores the binary as `BYTEA`, with database checks for size, MIME type, and SHA-256 format plus a trigger that verifies the receipt references an expense in the same organization and that its uploader is an active member. This database-backed implementation is intentionally capped at 5 MB per file; before high-volume production rollout, move the byte payload behind a private object-storage adapter while retaining the same authorization and metadata contract.\n\n## Expense policy API
 
 - `GET /api/v1/organizations/:organizationId/policies/expenses` returns the current policy or an explicit version-zero default.
 - `POST /api/v1/organizations/:organizationId/policies/expenses` creates or updates the policy using `expectedVersion` (zero for first creation); stale versions return `409 VERSION_CONFLICT`. PostgreSQL also enforces that both policy actors are active members of the same organization.
@@ -126,7 +128,7 @@ Do not add speculative columns to the legacy personal-finance tables to represen
 ## Required implementation order
 
 1. **Tenant foundation:** organization currency/fiscal calendar, membership persistence, role matrix, server-side role checks, invitation lifecycle, and member administration. PostgreSQL cross-tenant integrity tests now exercise these database constraints; authenticated Clerk end-to-end and route-level tenant-isolation coverage remain release gates.
-2. **Financial core:** versioned corporate budget plans, fiscal periods, department allocations, lifecycle transitions, and immutable revision snapshots are implemented in progress; budget actuals and commitments are implemented; versioned expense-policy evaluation and immutable policy snapshots are implemented; receipt metadata/storage and expense audit expansion remain.
+2. **Financial core:** versioned corporate budget plans, fiscal periods, department allocations, lifecycle transitions, and immutable revision snapshots are implemented in progress; budget actuals and commitments are implemented; versioned expense-policy evaluation and immutable policy snapshots are implemented; advanced receipt lifecycle (replacement/deletion/retention and external object storage) and expense audit expansion remain.
 3. **Financial core expansion:** budget actuals and commitments, projects, receipt metadata, and immutable expense audit events.
 4. **Approvals:** configurable approval policies, reviewer routing, versioned decisions, delegation and idempotency.
 5. **Operations:** vendors, notifications, organization settings and activity feed.
