@@ -310,6 +310,14 @@ enum OrganizationMemberStatus {
   SUSPENDED
 }
 
+enum OrganizationInvitationRole {
+  ADMIN
+  FINANCE_MANAGER
+  APPROVER
+  EMPLOYEE
+  VIEWER
+}
+
 model Department {
   id             String       @id @default(uuid())
   organizationId String
@@ -364,7 +372,7 @@ model OrganizationInvitation {
   organizationId String
   organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   email        String
-  role         OrganizationRole
+  role         OrganizationInvitationRole
   tokenHash    String           @unique
   invitedById  String?
   invitedBy    User?            @relation("OrganizationInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
