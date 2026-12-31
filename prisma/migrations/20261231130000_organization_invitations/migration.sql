@@ -1,8 +1,10 @@
+CREATE TYPE "OrganizationInvitationRole" AS ENUM ('ADMIN', 'FINANCE_MANAGER', 'APPROVER', 'EMPLOYEE', 'VIEWER');
+
 CREATE TABLE "organization_invitations" (
   "id" TEXT NOT NULL,
   "organizationId" TEXT NOT NULL,
   "email" TEXT NOT NULL,
-  "role" "OrganizationRole" NOT NULL,
+  "role" "OrganizationInvitationRole" NOT NULL,
   "tokenHash" TEXT NOT NULL,
   "invitedById" TEXT,
   "expiresAt" TIMESTAMP(3) NOT NULL,
