@@ -175,7 +175,7 @@ describe("corporate tenant integrity constraints", () => {
       } catch (error) {
         if (error.message?.startsWith("Expected vendor tenant")) throw error;
         expect(error.code).toBe("23514");
-        expect(error.message).toMatch(/active members of the same organization/);
+        expect(error.message).toMatch(/active member of the same organization/);
       } finally {
         await client.query("ROLLBACK TO SAVEPOINT vendor_actor_tenant_check");
         await client.query("RELEASE SAVEPOINT vendor_actor_tenant_check");
