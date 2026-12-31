@@ -33,7 +33,7 @@ const text = z.string().trim().min(1).max(200);
 const minor = z.number().int().positive().max(1e13);
 const departmentInput = z.object({ name: text, budgetMinor: minor });
 const expenseInput = z.object({
-  departmentId: text, projectId: text.nullable().optional(), merchant: text, category: text, businessPurpose: text,
+  departmentId: text, projectId: text.nullable().optional(), vendorId: text.nullable().optional(), merchant: text, category: text, businessPurpose: text,
   expenseDate: z.coerce.date(), amountMinor: minor,
 });
 const invitationInput = z.object({ email: z.string().trim().email().max(320), role: z.enum(["ADMIN", "FINANCE_MANAGER", "APPROVER", "EMPLOYEE", "VIEWER"]) });
@@ -52,6 +52,26 @@ const expensePolicyInput = z.object({
   allowedCategories: z.array(z.string().trim().min(1).max(80)).max(100),
   expectedVersion: z.number().int().nonnegative(),
 });
+
+const vendorCreateInput = z.object({
+  code: z.string().trim().min(1).max(80), name: z.string().trim().min(1).max(200),
+  legalName: z.string().trim().max(200).nullable().optional(),
+  category: z.string().trim().min(1).max(80),
+  email: z.string().trim().email().max(320).nullable().optional(),
+  phone: z.string().trim().max(50).nullable().optional(),
+  website: z.string().trim().url().max(2048).nullable().optional(),
+  paymentTermsDays: z.number().int().min(0).max(365),
+  defaultCurrency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  riskLevel: z.enum(["LOW","MEDIUM","HIGH"]).optional(),
+});
+const vendorUpdateInput = vendorCreateInput.omit({ code: true }).extend({
+  expectedVersion: z.number().int().positive(), reason: z.string().trim().min(1).max(500),
+});
+const vendorStatusInput = z.object({
+  status: z.enum(["ACTIVE","INACTIVE","UNDER_REVIEW","BLOCKED"]),
+  expectedVersion: z.number().int().positive(), reason: z.string().trim().min(1).max(500),
+});
+
 const projectInput = z.object({ code: z.string().trim().min(1).max(80), name: z.string().trim().min(1).max(200), description: z.string().trim().max(2000).nullable().optional(), departmentId: text, ownerId: text.optional(), startsAt: z.coerce.date().nullable().optional(), endsAt: z.coerce.date().nullable().optional() });
 const projectBudgetInput = z.object({ fiscalYear: z.number().int().min(2000).max(2200), periodStart: z.coerce.date(), periodEnd: z.coerce.date(), totalMinor: minor, reason: z.string().trim().min(1).max(500).optional(), expectedVersion: z.number().int().positive().optional() });
 const projectRevisionInput = projectBudgetInput.extend({ reason: z.string().trim().min(1).max(500), expectedVersion: z.number().int().positive() });
@@ -109,6 +129,18 @@ function budgetPlanDto(plan) {
   };
 }
 
+
+
+function corporateVendorDto(vendor) {
+  return {
+    id: vendor.id, organizationId: vendor.organizationId, code: vendor.code, name: vendor.name,
+    legalName: vendor.legalName, category: vendor.category, email: vendor.email, phone: vendor.phone,
+    website: vendor.website, paymentTermsDays: vendor.paymentTermsDays,
+    defaultCurrency: vendor.defaultCurrency, status: vendor.status, riskLevel: vendor.riskLevel,
+    version: vendor.version, createdById: vendor.createdById, updatedById: vendor.updatedById,
+    createdAt: vendor.createdAt, updatedAt: vendor.updatedAt,
+  };
+}
 
 function corporateProjectDto(project) {
   return {
