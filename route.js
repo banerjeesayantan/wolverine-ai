@@ -1,0 +1,224 @@
+import { z } from "zod";
+import { db } from "@/lib/prisma";
+import { requireUser } from "@/lib/auth/require-user";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
+import { toSafeError, UnauthorizedError } from "@/lib/errors";
+
+const cors = {
+  "Access-Control-Allow-Origin": process.env.FRONTEND_ORIGIN || "http://localhost:3001",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type, Idempotency-Key",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  Vary: "Origin",
+};
+const text = z.string().trim().min(1).max(200);
+const minor = z.number().int().positive().max(1e13);
+const departmentInput = z.object({ name: text, budgetMinor: minor });
+const expenseInput = z.object({
+  departmentId: text, merchant: text, category: text, businessPurpose: text,
+  expenseDate: z.coerce.date(), amountMinor: minor,
+});
+const reviewInput = z.object({
+  decision: z.enum(["approve", "reject", "request_changes"]),
+  reason: z.string().trim().max(500),
+  version: z.number().int().optional(),
+  expectedVersion: z.number().int().optional(),
+  idempotencyKey: text.optional(),
+});
+const NEXT_STATUS = { approve: "approved", reject: "rejected", request_changes: "flagged" };
+const OPEN = ["pending", "in_review", "flagged"];
+
+class ApiError extends Error {
+  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+}
+const reply = (body, status = 200) => Response.json(body, { status, headers: cors });
+const sum = (list, key = "amountMinor") => list.reduce((total, item) => total + Number(item[key]), 0);
+const pct = (part, whole) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
+
+function expenseDto(e) {
+  const { idempotencyKey, department, events, ...rest } = e;
+  return {
+    ...rest,
+    employeeId: e.employeeId,
+    amountMinor: Number(e.amountMinor),
+    receipt: { state: "missing", fileId: null, fileName: null, contentType: null, sizeBytes: null },
+    policyFlags: [],
+  };
+}
+
+function approvalDto(e, user) {
+  return {
+    id: e.id, organizationId: e.organizationId, type: "expense", title: e.merchant,
+    requester: { userId: user.id, displayName: user.name || user.email },
+    departmentId: e.departmentId, departmentName: e.department.name, assignedReviewer: null,
+    amount: { amountMinor: Number(e.amountMinor), currency: e.currency },
+    businessPurpose: e.businessPurpose, submittedAt: e.createdAt,
+    status: e.status === "flagged" ? "changes_requested" : e.status === "in_review" ? "pending" : e.status,
+    priority: "normal", flags: [], checklist: [],
+    relatedResource: { type: "expense", id: e.id },
+    version: e.version, createdAt: e.createdAt, updatedAt: e.updatedAt,
+  };
+}
+
+async function review(request, user, organizationId, expenseId) {
+  const body = reviewInput.parse(await request.json());
+  const key = body.idempotencyKey || request.headers.get("idempotency-key");
+  const version = body.expectedVersion ?? body.version;
+  if (!key || version === undefined) throw new ApiError(400, "INVALID_DECISION", "Version and idempotency key are required.");
+  const where = { id: expenseId, organizationId };
+  const include = { department: true };
+  return db.$transaction(async (tx) => {
+    if (!(await tx.expense.findFirst({ where }))) throw new ApiError(404, "NOT_FOUND", "Expense not found.");
+    let event = await tx.expenseEvent.findUnique({ where: { expenseId_idempotencyKey: { expenseId, idempotencyKey: key } } });
+    if (!event) {
+      const { count } = await tx.expense.updateMany({
+        where: { ...where, version, status: { in: OPEN } },
+        data: { status: NEXT_STATUS[body.decision], version: { increment: 1 } },
+      });
+      if (!count) throw new ApiError(409, "VERSION_CONFLICT", "This record changed. Refresh and try again.");
+      event = await tx.expenseEvent.create({ data: { expenseId, actorId: user.id, decision: body.decision, reason: body.reason, idempotencyKey: key } });
+    }
+    const expense = await tx.expense.findFirst({ where, include });
+    return { expense, event };
+  });
+}
+
+async function route(request, path) {
+  const { user, clerkUserId } = await requireUser();
+  const write = request.method === "POST";
+  if (write) await enforceRateLimit(clerkUserId);
+
+  // One private workspace per user, created on first use. Members and roles are not modelled yet.
+  const organization = await db.organization.upsert({
+    where: { ownerId: user.id },
+    update: {},
+    create: { ownerId: user.id, name: `${user.name || "My"} workspace` },
+  });
+  const [organizationId, resource, id, action] = path;
+  if (!organizationId) return { data: [{ id: organization.id, name: organization.name, currency: user.baseCurrency }] };
+  if (organizationId !== organization.id) throw new ApiError(403, "FORBIDDEN", "You do not have access to this organization.");
+
+  const where = { organizationId };
+  const currency = user.baseCurrency;
+  const query = new URL(request.url).searchParams;
+
+  if (write && resource === "departments") {
+    const data = departmentInput.parse(await request.json());
+    const saved = await db.department.upsert({
+      where: { organizationId_name: { organizationId, name: data.name } },
+      update: { budgetMinor: data.budgetMinor },
+      create: { ...data, organizationId },
+    });
+    return { data: { ...saved, budgetMinor: Number(saved.budgetMinor) } };
+  }
+  if (write && resource === "expenses" && !id) {
+    const idempotencyKey = request.headers.get("idempotency-key");
+    if (!idempotencyKey) throw new ApiError(400, "INVALID_REQUEST", "Idempotency-Key header is required.");
+    const data = expenseInput.parse(await request.json());
+    if (!(await db.department.findFirst({ where: { id: data.departmentId, organizationId } }))) {
+      throw new ApiError(404, "NOT_FOUND", "Department not found.");
+    }
+    const saved = await db.expense.upsert({
+      where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
+      update: {},
+      create: { ...data, organizationId, idempotencyKey, currency, employeeId: user.id },
+    });
+    return { data: expenseDto(saved) };
+  }
+  if (write && resource === "expenses" && action === "review") {
+    const { expense, event } = await review(request, user, organizationId, id);
+    return { data: expenseDto(expense), auditEventId: event.id, decidedAt: event.createdAt };
+  }
+  if (write && resource === "approvals" && action === "decision") {
+    const { expense, event } = await review(request, user, organizationId, id);
+    return { data: approvalDto(expense, user), auditEventId: event.id, decidedAt: event.createdAt };
+  }
+  if (write) throw new ApiError(404, "NOT_FOUND", "Unknown endpoint.");
+
+  const [departments, expenses] = await Promise.all([
+    db.department.findMany({ where, orderBy: { name: "asc" } }),
+    db.expense.findMany({ where, include: { department: true }, orderBy: { createdAt: "desc" } }),
+  ]);
+  const meta = { currency, asOf: new Date() };
+  const page = (list) => ({ nextCursor: null, total: list.length });
+  const q = query.get("q")?.toLowerCase();
+  const status = query.get("status");
+  const matches = (e, shown) =>
+    (!status || status === "all" || shown === status) &&
+    (!query.get("departmentId") || e.departmentId === query.get("departmentId")) &&
+    (!q || `${e.id} ${e.merchant} ${e.category} ${e.businessPurpose} ${e.department.name}`.toLowerCase().includes(q));
+
+  if (resource === "departments") {
+    return { data: departments.map((d) => ({ ...d, budgetMinor: Number(d.budgetMinor) })), meta };
+  }
+  if (resource === "expenses") {
+    const list = expenses.filter((e) => matches(e, e.status));
+    return {
+      data: list.map(expenseDto), page: page(list), meta,
+      summary: {
+        submittedMinor: sum(expenses),
+        pendingCount: expenses.filter((e) => e.status === "pending").length,
+        approvedCount: expenses.filter((e) => e.status === "approved").length,
+        flaggedCount: expenses.filter((e) => e.status === "flagged").length,
+      },
+    };
+  }
+  if (resource === "approvals") {
+    const all = expenses.map((e) => approvalDto(e, user));
+    const list = all.filter((a, i) => matches(expenses[i], a.status));
+    const pending = expenses.filter((e) => ["pending", "in_review"].includes(e.status));
+    return {
+      data: list, page: page(list), meta: { generatedAt: new Date() },
+      summary: {
+        pendingCount: pending.length,
+        pendingAmount: { amountMinor: sum(pending), currency },
+        approvedCount: expenses.filter((e) => e.status === "approved").length,
+        flaggedPendingCount: 0,
+      },
+    };
+  }
+  if (resource === "overview") {
+    const year = new Date().getUTCFullYear();
+    const approved = expenses.filter((e) => e.status === "approved" && e.expenseDate.getUTCFullYear() === year);
+    const total = sum(departments, "budgetMinor");
+    const spent = sum(approved);
+    const money = (amountMinor) => ({ amountMinor, currency });
+    const filter = query.get("expenseStatus") || "pending";
+    const limit = Math.min(50, Math.max(1, Number(query.get("recentExpenseLimit")) || 5));
+    return {
+      organizationId, generatedAt: meta.asOf,
+      period: { label: String(year), startsAt: `${year}-01-01T00:00:00Z`, endsAt: `${year}-12-31T23:59:59Z` },
+      summary: {
+        totalBudget: money(total), totalSpent: money(spent), remainingBudget: money(total - spent),
+        utilizationPercent: pct(spent, total),
+        pendingApprovalCount: expenses.filter((e) => ["pending", "in_review"].includes(e.status)).length,
+      },
+      departments: departments.map((d) => {
+        const used = sum(approved.filter((e) => e.departmentId === d.id));
+        return { departmentId: d.id, name: d.name, allocatedBudget: money(Number(d.budgetMinor)), spentAmount: money(used), utilizationPercent: pct(used, Number(d.budgetMinor)) };
+      }),
+      recentExpenses: expenses.filter((e) => filter === "all" || e.status === filter).slice(0, limit).map((e) => ({
+        expenseId: e.id, employee: { userId: user.id, displayName: user.name || user.email },
+        department: { departmentId: e.departmentId, name: e.department.name },
+        category: e.category, submittedAt: e.createdAt, amount: money(Number(e.amountMinor)), status: e.status,
+      })),
+    };
+  }
+  throw new ApiError(404, "NOT_FOUND", "Unknown endpoint.");
+}
+
+async function handle(request, context) {
+  try {
+    const { path = [] } = await context.params;
+    return reply(await route(request, path));
+  } catch (error) {
+    if (error instanceof ApiError) return reply({ error: { code: error.code, message: error.message } }, error.status);
+    if (error instanceof UnauthorizedError) return reply({ error: { code: "UNAUTHENTICATED", message: error.message } }, 401);
+    const invalid = error instanceof z.ZodError;
+    const message = toSafeError(error, "corporate-api").message;
+    return reply({ error: { code: invalid ? "INVALID_REQUEST" : "INTERNAL_ERROR", message } }, invalid ? 400 : 500);
+  }
+}
+
+export const GET = handle;
+export const POST = handle;
+export const OPTIONS = () => new Response(null, { status: 204, headers: cors });
