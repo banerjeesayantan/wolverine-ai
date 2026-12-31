@@ -349,7 +349,7 @@ async function route(request, path) {
         plan.periodStart.getTime() === data.periodStart.getTime() &&
         plan.periodEnd.getTime() === data.periodEnd.getTime() &&
         plan.currency === currency && plan.totalMinor === BigInt(data.totalMinor) &&
-        stableJson(existingRevision?.allocations ?? null) && JSON.stringify(stableJson(existingRevision?.allocations ?? null)) === JSON.stringify(stableJson(allocations));
+        JSON.stringify(stableJson(existingRevision?.allocations ?? null)) === JSON.stringify(stableJson(allocations));
       if (existingRevision) {
         if (!sameRequest) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different budget.");
         return tx.budgetPlan.findUnique({ where: { id: plan.id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
