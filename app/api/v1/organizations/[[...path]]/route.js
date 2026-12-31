@@ -259,7 +259,7 @@ function approvalDto(e) {
     departmentId: e.departmentId, departmentName: e.department.name,
     vendor: e.vendor ? { id: e.vendor.id, code: e.vendor.code, name: e.vendor.name, status: e.vendor.status } : null,
     assignedReviewer: (() => { const active = e.approvalAssignments?.find((a) => a.status === "ACTIVE"); return active ? { userId: active.reviewerId, name: active.reviewer?.name || active.reviewer?.email || "Workspace reviewer", assignedAt: active.createdAt } : null; })(),
-    approvalStages: (approvalSteps || []).map((step) => ({ sequence: step.sequence, label: step.label, requiredRole: step.requiredRole, status: step.status, decision: step.decision, reason: step.reason, decidedById: step.decidedById, decidedAt: step.decidedAt })),
+    approvalStages: (e.approvalSteps || []).map((step) => ({ sequence: step.sequence, label: step.label, requiredRole: step.requiredRole, status: step.status, decision: step.decision, reason: step.reason, decidedById: step.decidedById, decidedAt: step.decidedAt })),
     amount: { amountMinor: minorDto(e.amountMinor), currency: e.currency },
     businessPurpose: e.businessPurpose, submittedAt: e.createdAt,
     status: e.status === "flagged" ? "changes_requested" : e.status === "in_review" ? "pending" : e.status,
