@@ -33,6 +33,8 @@ jobs:
       - run: npx prisma generate
       - run: npm run lint
       - run: npm test
+      - name: Validate corporate E2E harness (real preview credentials required to execute)
+        run: npm run test:e2e:corporate
       - run: npm run build
       - name: Dependency audit (production)
         run: npm audit --omit=dev
