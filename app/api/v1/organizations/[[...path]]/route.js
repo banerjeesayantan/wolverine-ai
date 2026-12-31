@@ -211,11 +211,12 @@ async function route(request, path) {
       throw new ApiError(403, "FORBIDDEN", "Only an organization owner can invite an administrator.");
     }
     const email = data.email.toLowerCase();
-    const existingUser = await db.user.findUnique({ where: { email } });
+    const existingUser = await db.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } } });
     if (existingUser) {
       const existingMembership = await db.organizationMember.findUnique({
         where: { organizationId_userId: { organizationId, userId: existingUser.id } },
       });
+      if (existingMembership?.role === "OWNER") throw new ApiError(409, "OWNER_INVITATION_BLOCKED", "The organization owner cannot be invited or have their owner role replaced.");
       if (existingMembership?.status === "ACTIVE") throw new ApiError(409, "ALREADY_A_MEMBER", "This person is already an active organization member.");
     }
     const pendingInvitation = await db.organizationInvitation.findFirst({
