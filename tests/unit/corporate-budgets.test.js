@@ -59,3 +59,24 @@ describe("corporate budget actuals and commitments", () => {
     expect(() => safeMinorNumber(9_007_199_254_740_993n)).toThrow(RangeError);
   });
 });
+
+
+describe("budget usage allocation boundaries", () => {
+  it("keeps spend in unallocated departments visible without charging it to a department allocation", () => {
+    const usage = summarizeBudgetUsage(
+      [{ departmentId: "engineering", allocatedMinor: 20_000 }],
+      [
+        { departmentId: "sales", amountMinor: 3_000, status: "approved" },
+        { departmentId: "sales", amountMinor: 2_000, status: "pending" },
+      ],
+    );
+    expect(usage.actualMinor).toBe(3_000n);
+    expect(usage.committedMinor).toBe(2_000n);
+    expect(usage.unallocatedActualMinor).toBe(3_000n);
+    expect(usage.unallocatedCommittedMinor).toBe(2_000n);
+    expect(usage.departments[0]).toEqual({
+      departmentId: "engineering", allocatedMinor: 20_000n,
+      actualMinor: 0n, committedMinor: 0n, remainingMinor: 20_000n,
+    });
+  });
+});
