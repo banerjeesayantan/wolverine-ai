@@ -466,6 +466,9 @@ model Expense {
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, projectId, expenseDate])
   @@index([organizationId, vendorId, expenseDate])
+  @@index([organizationId, createdAt, id], map: "expense_org_created_id_idx")
+  @@index([organizationId, status, createdAt, id], map: "expense_org_status_created_id_idx")
+  @@index([organizationId, departmentId, createdAt, id], map: "expense_org_department_created_id_idx")
 }
 
 model CorporateExpensePolicy {
