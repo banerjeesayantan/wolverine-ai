@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
+import { summarizeBudgetUsage } from "@/lib/corporate/budgets";
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
 
@@ -33,7 +34,7 @@ async function fixture(run) {
       [ids.deptA, ids.orgA, "A Department", ids.deptB, ids.orgB, "B Department"],
     );
     await client.query(
-      `INSERT INTO "corporate_budget_plans" ("id","organizationId","name","fiscalYear","periodStart","periodEnd","currency","totalMinor","status","version","idempotencyKey","createdById","updatedAt") VALUES ($1,$2,$3,2027,NOW(),NOW()+INTERVAL '1 year','USD',100000,'DRAFT',1,$4,$5,NOW())`,
+      `INSERT INTO "corporate_budget_plans" ("id","organizationId","name","fiscalYear","periodStart","periodEnd","currency","totalMinor","status","version","idempotencyKey","createdById","updatedAt") VALUES ($1,$2,$3,2027,NOW()-INTERVAL '1 day',NOW()+INTERVAL '1 year','USD',100000,'DRAFT',1,$4,$5,NOW())`,
       [ids.budgetA, ids.orgA, "A Budget", `budget-${ids.budgetA}`, ids.userA],
     );
     await run(client, ids);
@@ -111,6 +112,35 @@ describe("corporate tenant integrity constraints", () => {
         [randomUUID(), ids.budgetA, ids.userB, randomUUID()],
         "budget_revision_actor_same_organization",
       );
+    });
+  });
+
+  it("reconciles budget actuals and commitments only from in-period expenses in the budget currency", async () => {
+    await fixture(async (c, ids) => {
+      const rows = [
+        ["approved", "USD", 12_500, "NOW()"],
+        ["pending", "USD", 5_000, "NOW()"],
+        ["rejected", "USD", 9_000, "NOW()"],
+        ["approved", "EUR", 7_000, "NOW()"],
+        ["approved", "USD", 3_000, "NOW()-INTERVAL '3 days'"],
+      ];
+      for (const [status, currency, amountMinor, dateExpression] of rows) {
+        await c.query(
+          `INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","status","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,'Merchant','Travel','Client visit',${dateExpression},$5,$6,$7,$8,NOW())`,
+          [randomUUID(), ids.orgA, ids.deptA, ids.userA, currency, amountMinor, status, randomUUID()],
+        );
+      }
+      const result = await c.query(
+        'SELECT "departmentId", "amountMinor", "status" FROM "Expense" WHERE "organizationId"=$1 AND "currency"=\'USD\' AND "expenseDate">=NOW()-INTERVAL \'1 day\' AND "expenseDate"<=NOW()+INTERVAL \'1 year\' AND "status" IN (\'approved\',\'pending\',\'in_review\',\'flagged\')',
+        [ids.orgA],
+      );
+      const usage = summarizeBudgetUsage(
+        [{ departmentId: ids.deptA, allocatedMinor: 100_000 }],
+        result.rows,
+      );
+      expect(usage.actualMinor).toBe(12_500n);
+      expect(usage.committedMinor).toBe(5_000n);
+      expect(usage.departments[0].remainingMinor).toBe(82_500n);
     });
   });
 
