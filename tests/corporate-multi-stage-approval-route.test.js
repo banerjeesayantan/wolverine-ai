@@ -139,7 +139,7 @@ describe("corporate multi-stage approval decisions", () => {
     });
   });
 
-  it("keeps a committed approval successful when next-stage notification fan-out fails", async () => {
+  it("aborts the approval transaction when next-stage recipient discovery fails", async () => {
     mocks.findStageMembers.mockRejectedValueOnce(new Error("notification lookup unavailable"));
 
     const response = await POST(
@@ -151,10 +151,11 @@ describe("corporate multi-stage approval decisions", () => {
       context,
     );
 
-    expect(response.status).toBe(200);
-    expect(mocks.updateExpense).toHaveBeenCalledWith(expect.objectContaining({
-      data: { status: "in_review", version: { increment: 1 } },
-    }));
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({
+      error: { code: "INTERNAL" },
+    });
+    expect(mocks.findStageMembers).toHaveBeenCalled();
   });
 
   it("prevents the expense submitter from reviewing their own expense", async () => {
