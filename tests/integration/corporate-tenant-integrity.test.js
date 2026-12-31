@@ -531,4 +531,79 @@ describe("corporate tenant integrity constraints", () => {
     });
   });
 
+
+  it("keeps integration requests tenant-scoped and integration audit history immutable", async () => {
+    await fixture(async (client, ids) => {
+      const integrationId = randomUUID();
+      const requestKey = randomUUID();
+      await client.query(
+        'INSERT INTO "corporate_integration_connections" ("id","organizationId","providerKey","category","displayName","status","version","requestedById","updatedById","idempotencyKey","updatedAt") VALUES ($1,$2,\'accounting.demo\',\'ACCOUNTING\',\'Accounting Demo\',\'REQUESTED\',1,$3,$3,$4,NOW())',
+        [integrationId, ids.orgA, ids.userA, requestKey],
+      );
+      const eventId = randomUUID();
+      await client.query(
+        'INSERT INTO "corporate_integration_events" ("id","organizationId","integrationId","actorId","action","version","reason","snapshot","idempotencyKey") VALUES ($1,$2,$3,$4,\'REQUESTED\',1,\'Integration setup requested\',$5::jsonb,$6)',
+        [eventId, ids.orgA, integrationId, ids.userA, JSON.stringify({ providerKey: "accounting.demo", status: "REQUESTED" }), randomUUID()],
+      );
+
+      await client.query("SAVEPOINT integration_actor_tenant_check");
+      try {
+        await client.query(
+          'INSERT INTO "corporate_integration_connections" ("id","organizationId","providerKey","category","displayName","status","version","requestedById","updatedById","idempotencyKey","updatedAt") VALUES ($1,$2,\'other.demo\',\'OTHER\',\'Other Demo\',\'REQUESTED\',1,$3,$3,$4,NOW())',
+          [randomUUID(), ids.orgA, ids.userB, randomUUID()],
+        );
+        throw new Error("Expected integration actor trigger to reject cross-tenant user");
+      } catch (error) {
+        if (error.message?.startsWith("Expected integration actor")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/active organization members/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT integration_actor_tenant_check");
+        await client.query("RELEASE SAVEPOINT integration_actor_tenant_check");
+      }
+
+      await client.query("SAVEPOINT integration_event_tenant_check");
+      try {
+        await client.query(
+          'INSERT INTO "corporate_integration_events" ("id","organizationId","integrationId","actorId","action","version","reason","snapshot","idempotencyKey") VALUES ($1,$2,$3,$4,\'REQUESTED\',1,\'Cross tenant event\',$5::jsonb,$6)',
+          [randomUUID(), ids.orgB, integrationId, ids.userB, JSON.stringify({ status: "REQUESTED" }), randomUUID()],
+        );
+        throw new Error("Expected integration event trigger to reject mismatched organization");
+      } catch (error) {
+        if (error.message?.startsWith("Expected integration event")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/matching organization/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT integration_event_tenant_check");
+        await client.query("RELEASE SAVEPOINT integration_event_tenant_check");
+      }
+
+      await client.query("SAVEPOINT integration_status_check");
+      try {
+        await client.query('UPDATE "corporate_integration_connections" SET "status"=\'CONNECTED\' WHERE "id"=$1', [integrationId]);
+        throw new Error("Expected integration status trigger to reject unverified connection");
+      } catch (error) {
+        if (error.message?.startsWith("Expected integration status")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/Invalid corporate integration status transition/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT integration_status_check");
+        await client.query("RELEASE SAVEPOINT integration_status_check");
+      }
+
+      await client.query("SAVEPOINT integration_immutable_check");
+      try {
+        await client.query('UPDATE "corporate_integration_events" SET "reason"=\'tampered\' WHERE "id"=$1', [eventId]);
+        throw new Error("Expected integration event trigger to reject mutation");
+      } catch (error) {
+        if (error.message?.startsWith("Expected integration event")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/immutable/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT integration_immutable_check");
+        await client.query("RELEASE SAVEPOINT integration_immutable_check");
+      }
+    });
+  });
+
 afterAll(async () => pool.end());
