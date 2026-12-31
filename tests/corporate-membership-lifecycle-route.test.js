@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   createEvent: vi.fn(),
   activeAssignment: vi.fn(),
   ownedProject: vi.fn(),
+  organizationFindFirst: vi.fn(),
+  organizationUpdateMany: vi.fn(),
   requireApiUser: vi.fn(),
   enforceRateLimit: vi.fn(),
   transaction: vi.fn(),
@@ -61,6 +63,7 @@ describe("corporate membership lifecycle route", () => {
       },
       corporateApprovalAssignment: { findFirst: mocks.activeAssignment },
       corporateProject: { findFirst: mocks.ownedProject },
+      organization: { findFirst: mocks.organizationFindFirst, updateMany: mocks.organizationUpdateMany },
       corporateMembershipEvent: { create: mocks.createEvent },
     }));
   });
@@ -170,4 +173,40 @@ describe("corporate membership lifecycle route", () => {
     expect(await response.json()).toMatchObject({ error: { code: "MEMBER_HAS_ACTIVE_APPROVALS" } });
     expect(mocks.updateMany).not.toHaveBeenCalled();
   });
+  it("transfers ownership atomically and retains the previous owner as an admin", async () => {
+    mocks.findFirst.mockResolvedValue({
+      role: "OWNER",
+      organization: { id: organizationId, currency: "USD", timezone: "UTC" },
+    });
+    mocks.organizationFindFirst.mockResolvedValue({ id: organizationId, ownerId: actor.id });
+    mocks.organizationUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.txFindFirst.mockResolvedValue({ ...member, status: "ACTIVE", role: "ADMIN" });
+    const request = new Request(`http://localhost/api/v1/organizations/${organizationId}/members/${member.id}/transfer-ownership`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason: "Leadership transition" }),
+    });
+    const response = await POST(request, context("transfer-ownership"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: { previousOwnerId: actor.id, ownerId: member.userId } });
+    expect(mocks.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { organizationId, userId: actor.id, role: "OWNER", status: "ACTIVE" },
+      data: { role: "ADMIN" },
+    });
+    expect(mocks.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: member.id, organizationId, userId: member.userId, role: "ADMIN", status: "ACTIVE" },
+      data: { role: "OWNER" },
+    });
+    expect(mocks.organizationUpdateMany).toHaveBeenCalledWith({
+      where: { id: organizationId, ownerId: actor.id }, data: { ownerId: member.userId },
+    });
+    expect(mocks.createEvent).toHaveBeenCalledWith({ data: expect.objectContaining({
+      action: "OWNER_TRANSFERRED", targetUserId: member.userId, reason: "Leadership transition",
+    }) });
+  });
+
+  it("allows only the current owner to transfer ownership", async () => {
+    const response = await POST(makeRequest("transfer-ownership"), context("transfer-ownership"));
+    expect(response.status).toBe(403);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
 });
