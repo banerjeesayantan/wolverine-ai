@@ -70,16 +70,23 @@ const sum = (list, key = "amountMinor") => {
   return Number(total);
 };
 const pct = (part, whole) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
+const minorDto = (value) => {
+  try {
+    return minorDto(value);
+  } catch {
+    throw new ApiError(422, "AMOUNT_OUT_OF_RANGE", "A budget amount exceeds the safe integer API range.");
+  }
+};
 
 function budgetPlanDto(plan) {
   return {
     id: plan.id, organizationId: plan.organizationId, name: plan.name,
     fiscalYear: plan.fiscalYear, periodStart: plan.periodStart, periodEnd: plan.periodEnd,
-    currency: plan.currency, totalMinor: safeMinorNumber(plan.totalMinor), status: plan.status,
+    currency: plan.currency, totalMinor: minorDto(plan.totalMinor), status: plan.status,
     version: plan.version, createdById: plan.createdById, createdAt: plan.createdAt, updatedAt: plan.updatedAt,
     allocations: plan.allocations.map((a) => ({
       id: a.id, departmentId: a.departmentId, departmentName: a.department?.name,
-      allocatedMinor: safeMinorsafeMinorNumber(a.allocatedMinor),
+      allocatedMinor: minorDto(a.allocatedMinor),
     })),
     latestRevision: plan.revisions?.[0] ? {
       version: plan.revisions[0].version, reason: plan.revisions[0].reason,
@@ -102,21 +109,19 @@ async function loadBudgetUsage(plan) {
   const usage = summarizeBudgetUsage(plan.allocations, expenses);
   const allocatedMinor = plan.allocations.reduce((total, allocation) => total + BigInt(allocation.allocatedMinor), 0n);
   return {
-    actualMinor: safeMinorNumber(usage.actualMinor),
-    committedMinor: safeMinorNumber(usage.committedMinor),
-    remainingMinor: safeMinorNumber(BigInt(plan.totalMinor) - usage.actualMinor - usage.committedMinor),
-    unallocatedActualMinor: safeMinorNumber(usage.unallocatedActualMinor),
-    unallocatedCommittedMinor: safeMinorNumber(usage.unallocatedCommittedMinor),
-    allocationCoverageMinor: safeMinorNumber(BigInt(plan.totalMinor) - allocatedMinor),
-    utilizationPercent: Number(plan.totalMinor) > 0
-      ? Math.round((Number(usage.actualMinor) / Number(plan.totalMinor)) * 1000) / 10
-      : 0,
+    actualMinor: minorDto(usage.actualMinor),
+    committedMinor: minorDto(usage.committedMinor),
+    remainingMinor: minorDto(BigInt(plan.totalMinor) - usage.actualMinor - usage.committedMinor),
+    unallocatedActualMinor: minorDto(usage.unallocatedActualMinor),
+    unallocatedCommittedMinor: minorDto(usage.unallocatedCommittedMinor),
+    allocationCoverageMinor: minorDto(BigInt(plan.totalMinor) - allocatedMinor),
+    utilizationPercent: pct(minorDto(usage.actualMinor), minorDto(plan.totalMinor)),
     departments: usage.departments.map((department) => ({
       departmentId: department.departmentId,
-      allocatedMinor: safeMinorNumber(department.allocatedMinor),
-      actualMinor: safeMinorNumber(department.actualMinor),
-      committedMinor: safeMinorNumber(department.committedMinor),
-      remainingMinor: safeMinorNumber(department.remainingMinor),
+      allocatedMinor: minorDto(department.allocatedMinor),
+      actualMinor: minorDto(department.actualMinor),
+      committedMinor: minorDto(department.committedMinor),
+      remainingMinor: minorDto(department.remainingMinor),
     })),
   };
 }
@@ -126,7 +131,7 @@ function expenseDto(e) {
   return {
     ...rest,
     employeeId: e.employeeId,
-    amountMinor: safeMinorNumber(e.amountMinor),
+    amountMinor: minorDto(e.amountMinor),
     receipt: { state: "missing", fileId: null, fileName: null, contentType: null, sizeBytes: null },
     policyFlags: [],
   };
@@ -137,7 +142,7 @@ function approvalDto(e) {
     id: e.id, organizationId: e.organizationId, type: "expense", title: e.merchant,
     requester: { userId: e.employeeId, displayName: e.employee?.name || e.employee?.email || "Workspace member" },
     departmentId: e.departmentId, departmentName: e.department.name, assignedReviewer: null,
-    amount: { amountMinor: safeMinorNumber(e.amountMinor), currency: e.currency },
+    amount: { amountMinor: minorDto(e.amountMinor), currency: e.currency },
     businessPurpose: e.businessPurpose, submittedAt: e.createdAt,
     status: e.status === "flagged" ? "changes_requested" : e.status === "in_review" ? "pending" : e.status,
     priority: "normal", flags: [], checklist: [],
@@ -478,12 +483,12 @@ async function route(request, path) {
         data: { status: "ACTIVE", version: { increment: 1 } },
       });
       if (!updated.count) throw new ApiError(409, "VERSION_CONFLICT", "This budget changed. Refresh before activating.");
-      const allocations = current.allocations.map((a) => ({ departmentId: a.departmentId, allocatedMinor: safeMinorsafeMinorNumber(a.allocatedMinor) })).sort((a,b) => a.departmentId.localeCompare(b.departmentId));
+      const allocations = current.allocations.map((a) => ({ departmentId: a.departmentId, allocatedMinor: minorDto(a.allocatedMinor) })).sort((a,b) => a.departmentId.localeCompare(b.departmentId));
       await tx.budgetRevision.create({
         data: {
           budgetPlanId: id, version: nextVersion, totalMinor: current.totalMinor,
           allocations,
-          snapshot: { name: current.name, fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: safeMinorNumber(current.totalMinor), status: "ACTIVE", allocations },
+          snapshot: { name: current.name, fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: minorDto(current.totalMinor), status: "ACTIVE", allocations },
           action: "ACTIVATE", reason: body.reason, actorId: user.id, idempotencyKey,
         },
       });
@@ -518,11 +523,11 @@ async function route(request, path) {
         data: { status: "CLOSED", version: { increment: 1 } },
       });
       if (!updated.count) throw new ApiError(409, "VERSION_CONFLICT", "This budget changed. Refresh before closing.");
-      const allocations = current.allocations.map((a) => ({ departmentId: a.departmentId, allocatedMinor: safeMinorsafeMinorNumber(a.allocatedMinor) })).sort((a,b) => a.departmentId.localeCompare(b.departmentId));
+      const allocations = current.allocations.map((a) => ({ departmentId: a.departmentId, allocatedMinor: minorDto(a.allocatedMinor) })).sort((a,b) => a.departmentId.localeCompare(b.departmentId));
       await tx.budgetRevision.create({
         data: {
           budgetPlanId: id, version: nextVersion, totalMinor: current.totalMinor, allocations,
-          snapshot: { name: current.name, fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: safeMinorNumber(current.totalMinor), allocations, status: "CLOSED" },
+          snapshot: { name: current.name, fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: minorDto(current.totalMinor), allocations, status: "CLOSED" },
           action: "CLOSE", reason: body.reason, actorId: user.id, idempotencyKey,
         },
       });
@@ -593,7 +598,7 @@ async function route(request, path) {
     if (!plan) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
     const performance = await loadBudgetUsage(plan);
     return { data: { ...budgetPlanDto({ ...plan, revisions: plan.revisions.slice(0,1), performance }), revisions: plan.revisions.map((revision) => ({
-      version: revision.version, action: revision.action, totalMinor: safeMinorNumber(revision.totalMinor), allocations: revision.allocations,
+      version: revision.version, action: revision.action, totalMinor: minorDto(revision.totalMinor), allocations: revision.allocations,
       snapshot: revision.snapshot, reason: revision.reason, actorId: revision.actorId, createdAt: revision.createdAt,
     })) } };
   }
