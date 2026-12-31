@@ -359,7 +359,7 @@ async function route(request, path) {
         data: {
           budgetPlanId: plan.id, version: 1, totalMinor: BigInt(data.totalMinor),
           allocations,
-          snapshot: { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, allocations },
+          snapshot: { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, status: "DRAFT", allocations },
           action: "CREATE", reason: "Initial budget plan", actorId: user.id, idempotencyKey,
         },
       });
@@ -413,7 +413,7 @@ async function route(request, path) {
         data: {
           budgetPlanId: id, version: nextVersion, totalMinor: BigInt(data.totalMinor),
           allocations,
-          snapshot: { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, allocations },
+          snapshot: { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, status: current.status, allocations },
           action: "REVISE", reason: data.reason, actorId: user.id, idempotencyKey,
         },
       });
@@ -450,7 +450,7 @@ async function route(request, path) {
         data: {
           budgetPlanId: id, version: nextVersion, totalMinor: current.totalMinor,
           allocations,
-          snapshot: { name: current.name, fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: Number(current.totalMinor), allocations },
+          snapshot: { name: current.name, fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: Number(current.totalMinor), status: "ACTIVE", allocations },
           action: "ACTIVATE", reason: body.reason, actorId: user.id, idempotencyKey,
         },
       });
