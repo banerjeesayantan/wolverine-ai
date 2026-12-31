@@ -22,7 +22,7 @@ The corporate API must never fabricate a value to fill a frontend card. Missing 
 
 
 
-Membership and invitation lifecycle mutations write append-only `CorporateMembershipEvent` records in the same database transaction as the underlying change. The feed includes invitation creation/acceptance/revocation, role changes, and member suspension under the `membership` resource filter. Event snapshots contain role/status metadata only: invitation tokens, token hashes, and invitee email addresses are never copied into the audit record. Repeated no-op role assignments and suspensions do not create duplicate lifecycle events. Delivery failures that revoke a newly created invitation are recorded as a revocation event with a non-sensitive cause code.
+Member and invitation list endpoints accept `limit` (default 50, maximum 100) and an opaque base64url `cursor`. Both use descending `(createdAt, id)` keyset ordering, fetch at most `limit + 1` rows, and return `page: { limit, hasMore, nextCursor }`. Invalid page sizes and malformed cursors return `400` before the list query. Every page remains scoped to the authorized organization; invitation reads additionally require OWNER or ADMIN.\n\nMembership and invitation lifecycle mutations write append-only `CorporateMembershipEvent` records in the same database transaction as the underlying change. The feed includes invitation creation/acceptance/revocation, role changes, and member suspension under the `membership` resource filter. Event snapshots contain role/status metadata only: invitation tokens, token hashes, and invitee email addresses are never copied into the audit record. Repeated no-op role assignments and suspensions do not create duplicate lifecycle events. Delivery failures that revoke a newly created invitation are recorded as a revocation event with a non-sensitive cause code.
 
 ## API conventions
 
@@ -42,8 +42,8 @@ All endpoints below require an authenticated Wolverine user. Organization-scoped
 | Method | Endpoint | Purpose | Access |
 |---|---|---|---|
 | GET | `/api/v1/organizations` | Discover active organization memberships; creates the user's legacy owner workspace only when needed | Authenticated |
-| GET | `/api/v1/organizations/:organizationId/members` | List organization members and their status | Active member |
-| GET | `/api/v1/organizations/:organizationId/invitations` | List invitation metadata (never returns token hashes) | Owner / Admin |
+| GET | `/api/v1/organizations/:organizationId/members` | List organization members and their status with stable cursor pagination | Active member |
+| GET | `/api/v1/organizations/:organizationId/invitations` | List invitation metadata with stable cursor pagination (never returns token hashes) | Owner / Admin |
 | POST | `/api/v1/organizations/:organizationId/invitations` | Invite an email address with a non-owner role; sends a seven-day, one-use invitation | Owner / Admin |
 | POST | `/api/v1/organizations/invitations/accept` | Accept an invitation using a request-body token; signed-in email must match | Authenticated invitee |
 | POST | `/api/v1/organizations/:organizationId/invitations/:invitationId/revoke` | Revoke a pending invitation | Owner / Admin |
