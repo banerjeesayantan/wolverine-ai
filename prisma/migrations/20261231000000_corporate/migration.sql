@@ -15,3 +15,5 @@ CREATE TABLE "ExpenseEvent" ("id" TEXT NOT NULL PRIMARY KEY, "expenseId" TEXT NO
   "idempotencyKey" TEXT NOT NULL, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "ExpenseEvent_expenseId_fkey" FOREIGN KEY ("expenseId") REFERENCES "Expense"("id") ON DELETE CASCADE ON UPDATE CASCADE);
 CREATE UNIQUE INDEX "ExpenseEvent_expenseId_idempotencyKey_key" ON "ExpenseEvent"("expenseId","idempotencyKey");
+
+ALTER TABLE "Expense" ADD CONSTRAINT "Expense_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
