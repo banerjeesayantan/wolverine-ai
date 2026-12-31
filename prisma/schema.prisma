@@ -442,6 +442,7 @@ model BudgetRevision {
   budgetPlanId   String
   budgetPlan     BudgetPlan @relation(fields: [budgetPlanId], references: [id], onDelete: Restrict)
   version        Int
+  action         String
   totalMinor     BigInt
   allocations    Json
   snapshot       Json
