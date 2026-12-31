@@ -126,6 +126,11 @@ describe("corporate multi-stage approval decisions", () => {
     expect(mocks.upsertNotification).toHaveBeenCalledWith(expect.objectContaining({
       create: expect.objectContaining({ recipientId: "finance-reviewer", type: "approval_stage_ready" }),
     }));
+    expect(mocks.upsertOutbox).toHaveBeenCalledWith({
+      where: { notificationId: "notification-1" },
+      update: {},
+      create: { notificationId: "notification-1" },
+    });
     expect(await response.json()).toMatchObject({
       data: { status: "pending", approvalStages: [
         { sequence: 1, status: "APPROVED" },
