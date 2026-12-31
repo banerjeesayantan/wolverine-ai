@@ -64,8 +64,13 @@ const vendorCreateInput = z.object({
   defaultCurrency: z.string().regex(/^[A-Z]{3}$/).optional(),
   riskLevel: z.enum(["LOW","MEDIUM","HIGH"]).optional(),
 });
-const vendorUpdateInput = vendorCreateInput.omit({ code: true }).extend({
-  expectedVersion: z.number().int().positive(), reason: z.string().trim().min(1).max(500),
+const vendorUpdateInput = z.object({
+  name: z.string().trim().min(1).max(200), legalName: z.string().trim().max(200).nullable(),
+  category: z.string().trim().min(1).max(80), email: z.string().trim().email().max(320).nullable(),
+  phone: z.string().trim().max(50).nullable(), website: z.string().trim().url().max(2048).nullable(),
+  paymentTermsDays: z.number().int().min(0).max(365), defaultCurrency: z.string().regex(/^[A-Z]{3}$/),
+  riskLevel: z.enum(["LOW","MEDIUM","HIGH"]), expectedVersion: z.number().int().positive(),
+  reason: z.string().trim().min(1).max(500),
 });
 const vendorStatusInput = z.object({
   status: z.enum(["ACTIVE","INACTIVE","UNDER_REVIEW","BLOCKED"]),
@@ -617,6 +622,106 @@ async function route(request, path) {
     return { data: { ...saved, budgetMinor: Number(saved.budgetMinor) } };
   }
 
+
+  if (write && resource === "vendors" && !id) {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage vendors.");
+    const key = request.headers.get("idempotency-key");
+    if (!key) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required.");
+    const idempotencyKey = text.parse(key);
+    const data = vendorCreateInput.parse(await request.json());
+    const defaultCurrency = data.defaultCurrency || currency;
+    const riskLevel = data.riskLevel || "LOW";
+    const result = await db.$transaction(async tx => {
+      const vendor = await tx.corporateVendor.upsert({
+        where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
+        update: {},
+        create: {
+          organizationId, code: data.code, name: data.name, legalName: data.legalName ?? null,
+          category: data.category, email: data.email ?? null, phone: data.phone ?? null,
+          website: data.website ?? null, paymentTermsDays: data.paymentTermsDays,
+          defaultCurrency, riskLevel, idempotencyKey, createdById: user.id, updatedById: user.id,
+        },
+      });
+      const sameRequest = vendor.code === data.code && vendor.name === data.name &&
+        vendor.legalName === (data.legalName ?? null) && vendor.category === data.category &&
+        vendor.email === (data.email ?? null) && vendor.phone === (data.phone ?? null) &&
+        vendor.website === (data.website ?? null) && vendor.paymentTermsDays === data.paymentTermsDays &&
+        vendor.defaultCurrency === defaultCurrency && vendor.riskLevel === riskLevel;
+      if (!sameRequest) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different vendor.");
+      const eventKey = `create:${idempotencyKey}`;
+      const event = await tx.corporateVendorEvent.findUnique({ where: { vendorId_idempotencyKey: { vendorId: vendor.id, idempotencyKey: eventKey } } });
+      if (!event) await tx.corporateVendorEvent.create({
+        data: { vendorId: vendor.id, actorId: user.id, action: "CREATE", reason: "Vendor created", version: 1, snapshot: corporateVendorDto(vendor), idempotencyKey: eventKey },
+      });
+      return vendor;
+    });
+    return { data: corporateVendorDto(result) };
+  }
+  if (write && resource === "vendors" && id && action === "update") {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot update vendors.");
+    const key = request.headers.get("idempotency-key");
+    if (!key) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required.");
+    const idempotencyKey = text.parse(key);
+    const data = vendorUpdateInput.parse(await request.json());
+    const result = await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+      const current = await tx.corporateVendor.findFirst({ where: { id, organizationId } });
+      if (!current) throw new ApiError(404, "NOT_FOUND", "Vendor not found.");
+      const prior = await tx.corporateVendorEvent.findUnique({ where: { vendorId_idempotencyKey: { vendorId: id, idempotencyKey } } });
+      const nextProfile = {
+        name: data.name, legalName: data.legalName, category: data.category, email: data.email,
+        phone: data.phone, website: data.website, paymentTermsDays: data.paymentTermsDays,
+        defaultCurrency: data.defaultCurrency, riskLevel: data.riskLevel,
+      };
+      if (prior) {
+        if (prior.action !== "UPDATE" || prior.reason !== data.reason || JSON.stringify(stableJson(prior.snapshot)) !== JSON.stringify(stableJson({ ...corporateVendorDto(current), ...nextProfile, version: data.expectedVersion + 1, updatedById: user.id }))) {
+          throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was used for a different vendor update.");
+        }
+        return current;
+      }
+      if (current.version !== data.expectedVersion) throw new ApiError(409, "VERSION_CONFLICT", "Vendor changed. Refresh before updating.");
+      const updated = await tx.corporateVendor.updateMany({ where: { id, organizationId, version: data.expectedVersion }, data: { ...nextProfile, updatedById: user.id, version: { increment: 1 } } });
+      if (!updated.count) throw new ApiError(409, "VERSION_CONFLICT", "Vendor changed. Refresh before updating.");
+      const saved = await tx.corporateVendor.findUnique({ where: { id } });
+      await tx.corporateVendorEvent.create({ data: {
+        vendorId: id, actorId: user.id, action: "UPDATE", reason: data.reason,
+        version: saved.version, snapshot: corporateVendorDto(saved), idempotencyKey,
+      } });
+      return saved;
+    });
+    return { data: corporateVendorDto(result) };
+  }
+  if (write && resource === "vendors" && id && action === "status") {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot change vendor status.");
+    const key = request.headers.get("idempotency-key");
+    if (!key) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required.");
+    const idempotencyKey = text.parse(key);
+    const data = vendorStatusInput.parse(await request.json());
+    const result = await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+      const current = await tx.corporateVendor.findFirst({ where: { id, organizationId } });
+      if (!current) throw new ApiError(404, "NOT_FOUND", "Vendor not found.");
+      const prior = await tx.corporateVendorEvent.findUnique({ where: { vendorId_idempotencyKey: { vendorId: id, idempotencyKey } } });
+      if (prior) {
+        if (prior.action !== "STATUS" || prior.reason !== data.reason || prior.snapshot.status !== data.status || prior.version !== data.expectedVersion + 1) {
+          throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was used for a different vendor status change.");
+        }
+        return current;
+      }
+      const transitions = { ACTIVE: ["INACTIVE","UNDER_REVIEW","BLOCKED"], INACTIVE: ["ACTIVE","UNDER_REVIEW","BLOCKED"], UNDER_REVIEW: ["ACTIVE","INACTIVE","BLOCKED"], BLOCKED: ["UNDER_REVIEW","INACTIVE"] };
+      if (!transitions[current.status].includes(data.status)) throw new ApiError(409, "INVALID_VENDOR_STATE", "This vendor status transition is not allowed.");
+      const changed = await tx.corporateVendor.updateMany({ where: { id, organizationId, version: data.expectedVersion }, data: { status: data.status, updatedById: user.id, version: { increment: 1 } } });
+      if (!changed.count) throw new ApiError(409, "VERSION_CONFLICT", "Vendor changed. Refresh before changing its status.");
+      const saved = await tx.corporateVendor.findUnique({ where: { id } });
+      await tx.corporateVendorEvent.create({ data: {
+        vendorId: id, actorId: user.id, action: "STATUS", reason: data.reason,
+        version: saved.version, snapshot: corporateVendorDto(saved), idempotencyKey,
+      } });
+      return saved;
+    });
+    return { data: corporateVendorDto(result) };
+  }
+
   if (write && resource === "projects" && !id) {
     if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage projects.");
     const rawKey = request.headers.get("idempotency-key");
@@ -961,6 +1066,11 @@ async function route(request, path) {
       if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "Project not found in the selected department and organization.");
       if (["COMPLETED","CANCELLED"].includes(project.status)) throw new ApiError(409, "PROJECT_NOT_OPEN", "Expenses cannot be assigned to a completed or cancelled project.");
     }
+    if (data.vendorId) {
+      const vendor = await db.corporateVendor.findFirst({ where: { id: data.vendorId, organizationId }, select: { id: true, status: true } });
+      if (!vendor) throw new ApiError(404, "VENDOR_NOT_FOUND", "Vendor not found in this organization.");
+      if (vendor.status !== "ACTIVE") throw new ApiError(409, "VENDOR_NOT_ACTIVE", "Only active vendors can be assigned to new expenses.");
+    }
     const amountMinor = BigInt(data.amountMinor);
     const policy = await db.corporateExpensePolicy.findUnique({ where: { organizationId } });
     const policyFlags = evaluateExpensePolicy({ amountMinor, category: data.category }, policy);
@@ -973,6 +1083,7 @@ async function route(request, path) {
       saved.employeeId === user.id &&
       saved.departmentId === data.departmentId &&
       (saved.projectId || null) === (data.projectId || null) &&
+      (saved.vendorId || null) === (data.vendorId || null) &&
       saved.merchant === data.merchant &&
       saved.category === data.category &&
       saved.businessPurpose === data.businessPurpose &&
@@ -1096,6 +1207,20 @@ async function route(request, path) {
       assignedBy: { userId: a.assignedById, name: a.assignedBy.name || a.assignedBy.email },
       delegatedFrom: a.delegatedFrom ? { userId: a.delegatedFrom.id, name: a.delegatedFrom.name || a.delegatedFrom.email } : null,
     })) };
+  }
+
+
+  if (resource === "vendors") {
+    const status = query.get("status");
+    const category = query.get("category");
+    const vendorWhere = { organizationId, ...(id ? { id } : {}), ...(status ? { status: z.enum(["ACTIVE","INACTIVE","UNDER_REVIEW","BLOCKED"]).parse(status) } : {}), ...(category ? { category } : {}) };
+    const vendors = await db.corporateVendor.findMany({
+      where: vendorWhere, orderBy: [{ name: "asc" }], take: 100,
+      ...(id ? { include: { events: { orderBy: { version: "desc" }, take: 100 }, _count: { select: { expenses: true } } } } : {}),
+    });
+    if (id && !vendors.length) throw new ApiError(404, "NOT_FOUND", "Vendor not found.");
+    if (id) return { data: { ...corporateVendorDto(vendors[0]), expenseCount: vendors[0]._count.expenses, events: vendors[0].events.map(event => ({ version: event.version, action: event.action, reason: event.reason, actorId: event.actorId, snapshot: event.snapshot, createdAt: event.createdAt })) } };
+    return { data: vendors.map(corporateVendorDto), meta };
   }
 
   if (resource === "projects") {
