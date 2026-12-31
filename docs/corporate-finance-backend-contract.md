@@ -16,7 +16,7 @@ The corporate API must never fabricate a value to fill a frontend card. Missing 
 - Requests use a Clerk session JWT in `Authorization: Bearer <token>`.
 - The API verifies the token server-side and resolves the internal Wolverine user.
 - Every organization resource lookup is scoped by the organization ID and an authorization check before reading or writing data.
-- Organization access is represented by active `OrganizationMember` records with explicit roles. Existing workspace owners are backfilled as `OWNER`; the owner remains the initial workspace creator. A user can belong to additional organizations through membership records. Membership invitation/acceptance endpoints and the administrative member-management API are not implemented yet.
+- Organization access is represented by active `OrganizationMember` records with explicit roles. Existing workspace owners are backfilled as `OWNER`; the owner remains the initial workspace creator. A user can belong to additional organizations through membership records. Invitation creation, email delivery, one-time acceptance, revocation, member listing, role changes, and suspension are implemented on this branch; authenticated Clerk end-to-end coverage remains a release gate.
 - Do not expose organization IDs as proof of access. Every request must re-check authorization.
 - The same-origin Clerk session fallback is retained for the original Wolverine app; the separate frontend must send a bearer token.
 
@@ -52,13 +52,13 @@ Invitation tokens are generated with cryptographically secure randomness, stored
 
 | Method | Path | Purpose | Current limitations |
 |---|---|---|---|
-| GET | `/api/v1/organizations` | Discover the caller's workspace | One owner-scoped workspace only |
+| GET | `/api/v1/organizations` | Discover all active organization memberships | Creates the legacy owner workspace only when the caller has no existing workspace bootstrap |
 | GET | `/api/v1/organizations/{organizationId}/overview` | Budget/spend summary, department allocation, recent expenses | Based on corporate department budgets and approved expenses; current-year aggregate |
 | GET | `/api/v1/organizations/{organizationId}/departments` | List departments | Basic records only |
 | POST | `/api/v1/organizations/{organizationId}/departments` | Create or update a department allocation | Upsert by department name; no manager/team assignment |
 | GET | `/api/v1/organizations/{organizationId}/expenses` | List expenses and status summary | Basic list/filter; no receipt storage or advanced cursor pagination |
 | POST | `/api/v1/organizations/{organizationId}/expenses` | Submit an expense | One submitting user, department required, idempotent create |
-| POST | `/api/v1/organizations/{organizationId}/expenses/{expenseId}/review` | Approve, reject, or request changes | Owner-scoped reviewer only |
+| POST | `/api/v1/organizations/{organizationId}/expenses/{expenseId}/review` | Approve, reject, or request changes | Role-gated approver/finance roles; no configurable routing policy yet |
 | GET | `/api/v1/organizations/{organizationId}/approvals` | List expense approval queue | Expense approvals only; no configurable approval policies |
 | POST | `/api/v1/organizations/{organizationId}/approvals/{approvalId}/decision` | Decide an expense approval | Uses version check and append-only decision event |
 
