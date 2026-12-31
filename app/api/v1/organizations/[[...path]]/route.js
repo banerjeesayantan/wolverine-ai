@@ -1123,6 +1123,13 @@ async function route(request, path) {
       if (!target || target.status !== "ACTIVE" || target.role === "OWNER") {
         throw new ApiError(409, "INVALID_OWNERSHIP_TARGET", "Choose an active non-owner organization member.");
       }
+      const otherOwnedOrganization = await tx.organization.findFirst({
+        where: { ownerId: target.userId, id: { not: organizationId } },
+        select: { id: true },
+      });
+      if (otherOwnedOrganization) {
+        throw new ApiError(409, "TARGET_ALREADY_OWNS_ORGANIZATION", "The selected member already owns another organization and cannot become the owner under the current ownership model.");
+      }
       const demoted = await tx.organizationMember.updateMany({
         where: { organizationId, userId: user.id, role: "OWNER", status: "ACTIVE" },
         data: { role: "ADMIN" },
