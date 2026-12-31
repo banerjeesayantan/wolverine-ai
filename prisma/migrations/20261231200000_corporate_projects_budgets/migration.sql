@@ -10,6 +10,8 @@ CREATE TABLE "corporate_projects" (
   "ownerId" TEXT NOT NULL,
   "code" VARCHAR(80) NOT NULL,
   "name" VARCHAR(200) NOT NULL,
+  "idempotencyKey" TEXT NOT NULL,
+  "version" INTEGER NOT NULL DEFAULT 1,
   "description" VARCHAR(2000),
   "startsAt" TIMESTAMP(3),
   "endsAt" TIMESTAMP(3),
@@ -20,7 +22,8 @@ CREATE TABLE "corporate_projects" (
   CONSTRAINT "corporate_projects_org_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT "corporate_projects_department_fkey" FOREIGN KEY ("departmentId") REFERENCES "Department"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "corporate_projects_owner_fkey" FOREIGN KEY ("ownerId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT "corporate_projects_dates_check" CHECK ("startsAt" IS NULL OR "endsAt" IS NULL OR "endsAt" >= "startsAt")
+  CONSTRAINT "corporate_projects_dates_check" CHECK ("startsAt" IS NULL OR "endsAt" IS NULL OR "endsAt" >= "startsAt"),
+  CONSTRAINT "corporate_projects_version_check" CHECK ("version" > 0)
 );
 
 CREATE TABLE "corporate_project_budgets" (
@@ -64,6 +67,7 @@ CREATE TABLE "corporate_project_budget_revisions" (
 );
 
 CREATE UNIQUE INDEX "corporate_projects_org_code_key" ON "corporate_projects"("organizationId","code");
+CREATE UNIQUE INDEX "corporate_projects_org_idempotency_key" ON "corporate_projects"("organizationId","idempotencyKey");
 CREATE INDEX "corporate_projects_org_department_status_idx" ON "corporate_projects"("organizationId","departmentId","status");
 CREATE INDEX "corporate_projects_org_owner_idx" ON "corporate_projects"("organizationId","ownerId");
 CREATE UNIQUE INDEX "corporate_project_budgets_org_idempotency_key" ON "corporate_project_budgets"("organizationId","idempotencyKey");
@@ -127,3 +131,12 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 CREATE TRIGGER corporate_project_budget_revision_tenant_guard BEFORE INSERT OR UPDATE OF "budgetId","actorId" ON "corporate_project_budget_revisions" FOR EACH ROW EXECUTE FUNCTION enforce_corporate_project_budget_revision_tenant();
+
+CREATE FUNCTION prevent_corporate_project_budget_revision_mutation() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'Corporate project budget revisions are immutable' USING ERRCODE='23514';
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER corporate_project_budget_revision_immutable
+BEFORE UPDATE OR DELETE ON "corporate_project_budget_revisions"
+FOR EACH ROW EXECUTE FUNCTION prevent_corporate_project_budget_revision_mutation();
