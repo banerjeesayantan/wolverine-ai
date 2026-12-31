@@ -359,7 +359,9 @@ async function route(request, path) {
       await tx.budgetRevision.create({
         data: {
           budgetPlanId: plan.id, version: 1, totalMinor: BigInt(data.totalMinor),
-          allocations, reason: "Initial budget plan", actorId: user.id, idempotencyKey,
+          allocations,
+          snapshot: { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, allocations },
+          reason: "Initial budget plan", actorId: user.id, idempotencyKey,
         },
       });
       return tx.budgetPlan.findUnique({ where: { id: plan.id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
@@ -388,8 +390,9 @@ async function route(request, path) {
       if (!current) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
       if (current.revisions.length) {
         const prior = current.revisions[0];
-        const same = prior.reason === data.reason && prior.totalMinor === BigInt(data.totalMinor) &&
-          JSON.stringify(prior.allocations) === JSON.stringify(allocations);
+        const expectedSnapshot = { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, allocations };
+        const same = prior.reason === data.reason && prior.version === data.expectedVersion + 1 &&
+          JSON.stringify(prior.snapshot) === JSON.stringify(expectedSnapshot);
         if (!same) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different budget revision.");
         return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
       }
@@ -410,7 +413,9 @@ async function route(request, path) {
       await tx.budgetRevision.create({
         data: {
           budgetPlanId: id, version: nextVersion, totalMinor: BigInt(data.totalMinor),
-          allocations, reason: data.reason, actorId: user.id, idempotencyKey,
+          allocations,
+          snapshot: { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, allocations },
+          reason: data.reason, actorId: user.id, idempotencyKey,
         },
       });
       return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
@@ -427,7 +432,13 @@ async function route(request, path) {
     const result = await db.$transaction(async (tx) => {
       const current = await tx.budgetPlan.findFirst({ where: { id, organizationId }, include: { allocations: true, revisions: { where: { idempotencyKey } } } });
       if (!current) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
-      if (current.revisions.length) return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
+      if (current.revisions.length) {
+        const prior = current.revisions[0];
+        if (prior.reason !== body.reason || prior.version !== body.expectedVersion + 1) {
+          throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different budget action.");
+        }
+        return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
+      }
       if (current.status !== "DRAFT") throw new ApiError(409, "INVALID_BUDGET_STATE", "Only draft budgets can be activated.");
       const nextVersion = current.version + 1;
       const updated = await tx.budgetPlan.updateMany({
@@ -439,7 +450,48 @@ async function route(request, path) {
       await tx.budgetRevision.create({
         data: {
           budgetPlanId: id, version: nextVersion, totalMinor: current.totalMinor,
-          allocations, reason: body.reason, actorId: user.id, idempotencyKey,
+          allocations,
+          snapshot: { name: current.name, fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: Number(current.totalMinor), allocations },
+          reason: body.reason, actorId: user.id, idempotencyKey,
+        },
+      });
+      return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
+    });
+    return { data: budgetPlanDto(result) };
+  }
+
+  if (write && resource === "budgets" && id && action === "close") {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot close budgets.");
+    const body = z.object({ expectedVersion: z.number().int().positive(), reason: z.string().trim().min(1).max(500) }).parse(await request.json());
+    const rawKey = request.headers.get("idempotency-key");
+    if (!rawKey) throw new ApiError(400, "INVALID_REQUEST", "Idempotency-Key header is required.");
+    const idempotencyKey = text.parse(rawKey);
+    const result = await db.$transaction(async (tx) => {
+      const current = await tx.budgetPlan.findFirst({
+        where: { id, organizationId },
+        include: { allocations: true, revisions: { where: { idempotencyKey } } },
+      });
+      if (!current) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
+      if (current.revisions.length) {
+        const prior = current.revisions[0];
+        if (prior.reason !== body.reason || prior.version !== body.expectedVersion + 1) {
+          throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different budget action.");
+        }
+        return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
+      }
+      if (current.status !== "ACTIVE") throw new ApiError(409, "INVALID_BUDGET_STATE", "Only active budgets can be closed.");
+      const nextVersion = current.version + 1;
+      const updated = await tx.budgetPlan.updateMany({
+        where: { id, organizationId, version: body.expectedVersion, status: "ACTIVE" },
+        data: { status: "CLOSED", version: { increment: 1 } },
+      });
+      if (!updated.count) throw new ApiError(409, "VERSION_CONFLICT", "This budget changed. Refresh before closing.");
+      const allocations = current.allocations.map((a) => ({ departmentId: a.departmentId, allocatedMinor: Number(a.allocatedMinor) })).sort((a,b) => a.departmentId.localeCompare(b.departmentId));
+      await tx.budgetRevision.create({
+        data: {
+          budgetPlanId: id, version: nextVersion, totalMinor: current.totalMinor, allocations,
+          snapshot: { name: current.name, fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: Number(current.totalMinor), allocations, status: "CLOSED" },
+          reason: body.reason, actorId: user.id, idempotencyKey,
         },
       });
       return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
@@ -509,7 +561,7 @@ async function route(request, path) {
     if (!plan) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
     return { data: { ...budgetPlanDto({ ...plan, revisions: plan.revisions.slice(0,1) }), revisions: plan.revisions.map((revision) => ({
       version: revision.version, totalMinor: Number(revision.totalMinor), allocations: revision.allocations,
-      reason: revision.reason, actorId: revision.actorId, createdAt: revision.createdAt,
+      snapshot: revision.snapshot, reason: revision.reason, actorId: revision.actorId, createdAt: revision.createdAt,
     })) } };
   }
   if (resource === "budgets") {
