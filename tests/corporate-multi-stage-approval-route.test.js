@@ -113,6 +113,13 @@ describe("corporate multi-stage approval decisions", () => {
       where: expect.objectContaining({ id: expenseId, organizationId, version: 1 }),
       data: { status: "in_review", version: { increment: 1 } },
     }));
+    expect(mocks.findStageMembers).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ organizationId, status: "ACTIVE", role: { in: ["FINANCE_MANAGER", "OWNER", "ADMIN"] } }),
+      take: 100,
+    }));
+    expect(mocks.upsertNotification).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ recipientId: "finance-reviewer", type: "approval_stage_ready" }),
+    }));
     expect(await response.json()).toMatchObject({
       data: { status: "pending", approvalStages: [
         { sequence: 1, status: "APPROVED" },
