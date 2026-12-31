@@ -96,7 +96,7 @@ describe("corporate multi-stage approval decisions", () => {
       corporateExpenseApprovalStep: { findFirst: mocks.findStep, update: mocks.updateStep },
       corporateNotification: { upsert: mocks.upsertNotification },
       corporateNotificationOutbox: { upsert: mocks.upsertOutbox },
-      organizationMember: { findMany: mocks.findStageMembers },
+      organizationMember: { findFirst: mocks.findMembership, findMany: mocks.findStageMembers },
     }));
   });
 
