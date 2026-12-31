@@ -805,16 +805,41 @@ async function route(request, path) {
         delegatedFromId: isDelegation ? user.id : null, reason: data.reason, idempotencyKey,
       }, include: { reviewer: { select: { id: true, name: true, email: true } } } });
     });
+    if (assignment.status === "ACTIVE" && assignment.reviewerId !== user.id) {
+      await createCorporateNotification({
+        organizationId, recipientId: assignment.reviewerId, actorId: user.id,
+        type: isDelegation ? "approval_delegated" : "approval_assigned",
+        title: isDelegation ? "Approval delegated to you" : "Approval assigned to you",
+        body: `You have been assigned to review an expense (${id}). Reason: ${data.reason}`,
+        resourceType: "expense", resourceId: id, dedupeKey: `assignment:${assignment.id}`,
+      });
+    }
     return { data: { id: assignment.id, expenseId: assignment.expenseId, reviewer: { userId: assignment.reviewerId, name: assignment.reviewer?.name || assignment.reviewer?.email || null }, status: assignment.status, delegatedFromId: assignment.delegatedFromId, reason: assignment.reason, createdAt: assignment.createdAt } };
   }
   if (write && resource === "expenses" && action === "review") {
     if (!canDecideExpenses(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot decide expenses.");
     const { expense, event } = await review(request, user, organizationId, id);
+    if (expense.employeeId !== user.id) {
+      await createCorporateNotification({
+        organizationId, recipientId: expense.employeeId, actorId: user.id,
+        type: "expense_decision", title: "Your expense has been updated",
+        body: `Your expense for ${expense.merchant} was ${event.decision.replaceAll("_", " ")}.`,
+        resourceType: "expense", resourceId: expense.id, dedupeKey: `decision:${event.id}`,
+      });
+    }
     return { data: expenseDto(expense), auditEventId: event.id, decidedAt: event.createdAt };
   }
   if (write && resource === "approvals" && action === "decision") {
     if (!canDecideExpenses(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot decide approvals.");
     const { expense, event } = await review(request, user, organizationId, id);
+    if (expense.employeeId !== user.id) {
+      await createCorporateNotification({
+        organizationId, recipientId: expense.employeeId, actorId: user.id,
+        type: "expense_decision", title: "Your expense has been updated",
+        body: `Your expense for ${expense.merchant} was ${event.decision.replaceAll("_", " ")}.`,
+        resourceType: "expense", resourceId: expense.id, dedupeKey: `decision:${event.id}`,
+      });
+    }
     return { data: approvalDto(expense), auditEventId: event.id, decidedAt: event.createdAt };
   }
   if (write) throw new ApiError(404, "NOT_FOUND", "Unknown endpoint.");
