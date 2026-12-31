@@ -311,7 +311,7 @@ model Expense {
 model ExpenseEvent {
   id             String   @id @default(uuid())
   expenseId      String
-  expense        Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  expense        Expense  @relation(fields: [expenseId], references: [id], onDelete: Restrict)
   actorId        String
   decision       String
   reason         String
