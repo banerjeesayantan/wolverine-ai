@@ -357,25 +357,31 @@ async function notifyNextApprovalStage({ organizationId, expense, actorId }) {
   const eligibleRoles = nextStage.requiredRole === "APPROVER"
     ? ["APPROVER", "FINANCE_MANAGER", "OWNER", "ADMIN"]
     : ["FINANCE_MANAGER", "OWNER", "ADMIN"];
-  const recipients = await db.organizationMember.findMany({
-    where: {
-      organizationId, status: "ACTIVE", role: { in: eligibleRoles },
-      userId: { notIn: [expense.employeeId, ...previouslyApprovedBy] },
-    },
-    select: { userId: true },
-    take: 100,
-  });
-  await Promise.all(recipients.map((recipient) => createCorporateNotification({
-    organizationId,
-    recipientId: recipient.userId,
-    actorId,
-    type: "approval_stage_ready",
-    title: "Expense approval stage ready",
-    body: `Expense ${expense.merchant} is awaiting ${nextStage.label} review.`,
-    resourceType: "expense",
-    resourceId: expense.id,
-    dedupeKey: `approval-stage:${expense.id}:${nextStage.sequence}:${recipient.userId}`,
-  })));
+  // This runs after the approval transaction commits. Notification fan-out is best-effort:
+  // a delivery/database hiccup must never make a committed approval look unsuccessful.
+  try {
+    const recipients = await db.organizationMember.findMany({
+      where: {
+        organizationId, status: "ACTIVE", role: { in: eligibleRoles },
+        userId: { notIn: [expense.employeeId, ...previouslyApprovedBy] },
+      },
+      select: { userId: true },
+      take: 100,
+    });
+    await Promise.all(recipients.map((recipient) => createCorporateNotification({
+      organizationId,
+      recipientId: recipient.userId,
+      actorId,
+      type: "approval_stage_ready",
+      title: "Expense approval stage ready",
+      body: `Expense ${expense.merchant} is awaiting ${nextStage.label} review.`,
+      resourceType: "expense",
+      resourceId: expense.id,
+      dedupeKey: `approval-stage:${expense.id}:${nextStage.sequence}:${recipient.userId}`,
+    })));
+  } catch {
+    // A transactional notification outbox will provide durable retry for fan-out failures.
+  }
 }
 
 async function route(request, path) {
