@@ -32,7 +32,7 @@ const text = z.string().trim().min(1).max(200);
 const minor = z.number().int().positive().max(1e13);
 const departmentInput = z.object({ name: text, budgetMinor: minor });
 const expenseInput = z.object({
-  departmentId: text, merchant: text, category: text, businessPurpose: text,
+  departmentId: text, projectId: text.nullable().optional(), merchant: text, category: text, businessPurpose: text,
   expenseDate: z.coerce.date(), amountMinor: minor,
 });
 const invitationInput = z.object({ email: z.string().trim().email().max(320), role: z.enum(["ADMIN", "FINANCE_MANAGER", "APPROVER", "EMPLOYEE", "VIEWER"]) });
@@ -51,6 +51,10 @@ const expensePolicyInput = z.object({
   allowedCategories: z.array(z.string().trim().min(1).max(80)).max(100),
   expectedVersion: z.number().int().nonnegative(),
 });
+const projectInput = z.object({ code: z.string().trim().min(1).max(80), name: z.string().trim().min(1).max(200), description: z.string().trim().max(2000).nullable().optional(), departmentId: text, ownerId: text.optional(), startsAt: z.coerce.date().nullable().optional(), endsAt: z.coerce.date().nullable().optional() });
+const projectBudgetInput = z.object({ fiscalYear: z.number().int().min(2000).max(2200), periodStart: z.coerce.date(), periodEnd: z.coerce.date(), totalMinor: minor, reason: z.string().trim().min(1).max(500).optional(), expectedVersion: z.number().int().positive().optional() });
+const projectRevisionInput = projectBudgetInput.extend({ reason: z.string().trim().min(1).max(500), expectedVersion: z.number().int().positive() });
+const projectStatusInput = z.object({ status: z.enum(["PLANNED","ACTIVE","ON_HOLD","COMPLETED","CANCELLED"]) });
 const budgetRevisionInput = budgetPlanInput.extend({
   reason: z.string().trim().min(1).max(500),
   expectedVersion: z.number().int().positive(),
@@ -102,6 +106,42 @@ function budgetPlanDto(plan) {
     } : null,
     ...(plan.performance ? { performance: plan.performance } : {}),
   };
+}
+
+
+function corporateProjectDto(project) {
+  return {
+    id: project.id, organizationId: project.organizationId, code: project.code, name: project.name,
+    description: project.description, department: { id: project.departmentId, name: project.department?.name || null },
+    owner: { id: project.ownerId, name: project.owner?.name || project.owner?.email || null },
+    startsAt: project.startsAt, endsAt: project.endsAt, status: project.status,
+    createdAt: project.createdAt, updatedAt: project.updatedAt,
+    budgets: project.budgets?.map(projectBudgetDto) || [],
+  };
+}
+function projectBudgetDto(budget) {
+  return {
+    id: budget.id, organizationId: budget.organizationId, projectId: budget.projectId,
+    fiscalYear: budget.fiscalYear, periodStart: budget.periodStart, periodEnd: budget.periodEnd,
+    currency: budget.currency, totalMinor: minorDto(budget.totalMinor), status: budget.status,
+    version: budget.version, createdAt: budget.createdAt, updatedAt: budget.updatedAt,
+    latestRevision: budget.revisions?.[0] ? { version: budget.revisions[0].version, action: budget.revisions[0].action, reason: budget.revisions[0].reason, actorId: budget.revisions[0].actorId, createdAt: budget.revisions[0].createdAt } : null,
+    ...(budget.performance ? { performance: budget.performance } : {}),
+  };
+}
+async function loadProjectBudgetUsage(budget) {
+  const expenses = await db.expense.findMany({
+    where: { organizationId: budget.organizationId, projectId: budget.projectId, currency: budget.currency,
+      expenseDate: { gte: budget.periodStart, lte: budget.periodEnd },
+      status: { in: ["approved", "pending", "in_review", "flagged"] } },
+    select: { amountMinor: true, status: true },
+  });
+  const actual = expenses.filter(e => e.status === "approved").reduce((n,e) => n + BigInt(e.amountMinor), 0n);
+  const committed = expenses.filter(e => ["pending","in_review","flagged"].includes(e.status)).reduce((n,e) => n + BigInt(e.amountMinor), 0n);
+  return { actualMinor: minorDto(actual), committedMinor: minorDto(committed),
+    remainingMinor: minorDto(BigInt(budget.totalMinor)-actual-committed),
+    utilizationPercent: pct(minorDto(actual), minorDto(budget.totalMinor)),
+    expenseCount: expenses.length };
 }
 
 async function loadBudgetUsage(plan) {
@@ -541,6 +581,107 @@ async function route(request, path) {
     });
     return { data: { ...saved, budgetMinor: Number(saved.budgetMinor) } };
   }
+
+  if (write && resource === "projects" && !id) {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage projects.");
+    const data = projectInput.parse(await request.json());
+    if (data.startsAt && data.endsAt && data.endsAt < data.startsAt) throw new ApiError(400, "INVALID_PERIOD", "Project end date cannot precede its start date.");
+    const ownerId = data.ownerId || user.id;
+    const [department, owner] = await Promise.all([
+      db.department.findFirst({ where: { id: data.departmentId, organizationId }, select: { id: true } }),
+      db.organizationMember.findFirst({ where: { organizationId, userId: ownerId, status: "ACTIVE" }, select: { userId: true } }),
+    ]);
+    if (!department) throw new ApiError(404, "DEPARTMENT_NOT_FOUND", "Department not found in this organization.");
+    if (!owner) throw new ApiError(422, "INVALID_PROJECT_OWNER", "Project owner must be an active organization member.");
+    const project = await db.corporateProject.create({ data: { organizationId, departmentId: data.departmentId, ownerId, code: data.code, name: data.name, description: data.description || null, startsAt: data.startsAt || null, endsAt: data.endsAt || null }, include: { department: true, owner: true } });
+    return { data: corporateProjectDto(project) };
+  }
+  if (write && resource === "projects" && id && action === "status") {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot change project status.");
+    const { status } = projectStatusInput.parse(await request.json());
+    const project = await db.corporateProject.updateMany({ where: { id, organizationId }, data: { status } });
+    if (!project.count) throw new ApiError(404, "NOT_FOUND", "Project not found.");
+    const saved = await db.corporateProject.findFirst({ where: { id, organizationId }, include: { department: true, owner: true, budgets: { orderBy: { fiscalYear: "desc" }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } } } });
+    return { data: corporateProjectDto(saved) };
+  }
+  if (write && resource === "project-budgets" && !id) {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage project budgets.");
+    const key = request.headers.get("idempotency-key");
+    if (!key) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required.");
+    const idempotencyKey = text.parse(key);
+    const data = projectBudgetInput.parse(await request.json());
+    if (data.periodEnd <= data.periodStart) throw new ApiError(400, "INVALID_PERIOD", "Project budget period end must be after its start.");
+    const project = await db.corporateProject.findFirst({ where: { id: query.get("projectId") || "", organizationId }, select: { id: true, status: true } });
+    if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "Project not found in this organization.");
+    if (project.status === "CANCELLED") throw new ApiError(409, "PROJECT_CANCELLED", "A cancelled project cannot receive a budget.");
+    const result = await db.$transaction(async tx => {
+      const existing = await tx.corporateProjectBudget.findUnique({ where: { projectId_fiscalYear: { projectId: project.id, fiscalYear: data.fiscalYear } }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } });
+      if (existing) {
+        if (existing.idempotencyKey !== idempotencyKey || existing.totalMinor !== BigInt(data.totalMinor) || existing.periodStart.getTime() !== data.periodStart.getTime() || existing.periodEnd.getTime() !== data.periodEnd.getTime()) throw new ApiError(409, "PROJECT_BUDGET_EXISTS", "A budget already exists for this project and fiscal year.");
+        return existing;
+      }
+      const budget = await tx.corporateProjectBudget.create({ data: { organizationId, projectId: project.id, fiscalYear: data.fiscalYear, periodStart: data.periodStart, periodEnd: data.periodEnd, currency, totalMinor: BigInt(data.totalMinor), idempotencyKey, createdById: user.id } });
+      await tx.corporateProjectBudgetRevision.create({ data: { budgetId: budget.id, version: 1, action: "CREATE", totalMinor: budget.totalMinor, snapshot: { fiscalYear: budget.fiscalYear, periodStart: budget.periodStart.toISOString(), periodEnd: budget.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, status: "DRAFT" }, reason: data.reason || "Initial project budget", actorId: user.id, idempotencyKey } });
+      return tx.corporateProjectBudget.findUnique({ where: { id: budget.id }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } });
+    });
+    return { data: projectBudgetDto(result) };
+  }
+  if (write && resource === "project-budgets" && id && action === "revise") {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot revise project budgets.");
+    const key = request.headers.get("idempotency-key");
+    if (!key) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required.");
+    const idempotencyKey = text.parse(key);
+    const data = projectRevisionInput.parse(await request.json());
+    if (data.periodEnd <= data.periodStart) throw new ApiError(400, "INVALID_PERIOD", "Project budget period end must be after its start.");
+    const result = await db.$transaction(async tx => {
+      const current = await tx.corporateProjectBudget.findFirst({ where: { id, organizationId }, include: { revisions: { where: { idempotencyKey } } } });
+      if (!current) throw new ApiError(404, "NOT_FOUND", "Project budget not found.");
+      if (current.revisions.length) {
+        const prior = current.revisions[0];
+        if (prior.action !== "REVISE" || prior.reason !== data.reason || prior.totalMinor !== BigInt(data.totalMinor)) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was used for a different project budget revision.");
+        return tx.corporateProjectBudget.findUnique({ where: { id }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } });
+      }
+      if (current.status !== "DRAFT") throw new ApiError(409, "INVALID_PROJECT_BUDGET_STATE", "Only draft project budgets can be revised.");
+      const nextVersion = current.version + 1;
+      const changed = await tx.corporateProjectBudget.updateMany({ where: { id, organizationId, version: data.expectedVersion, status: "DRAFT" }, data: { fiscalYear: data.fiscalYear, periodStart: data.periodStart, periodEnd: data.periodEnd, totalMinor: BigInt(data.totalMinor), version: { increment: 1 } } });
+      if (!changed.count) throw new ApiError(409, "VERSION_CONFLICT", "Project budget changed. Refresh before revising.");
+      await tx.corporateProjectBudgetRevision.create({ data: { budgetId: id, version: nextVersion, action: "REVISE", totalMinor: BigInt(data.totalMinor), snapshot: { fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, status: "DRAFT" }, reason: data.reason, actorId: user.id, idempotencyKey } });
+      return tx.corporateProjectBudget.findUnique({ where: { id }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } });
+    });
+    return { data: projectBudgetDto(result) };
+  }
+  if (write && resource === "project-budgets" && id && ["activate","close"].includes(action)) {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot change project budget status.");
+    const data = z.object({ expectedVersion: z.number().int().positive(), reason: z.string().trim().min(1).max(500) }).parse(await request.json());
+    const key = request.headers.get("idempotency-key");
+    if (!key) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required.");
+    const idempotencyKey = text.parse(key);
+    const nextStatus = action === "activate" ? "ACTIVE" : "CLOSED";
+    const result = await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+      const current = await tx.corporateProjectBudget.findFirst({ where: { id, organizationId }, include: { revisions: { where: { idempotencyKey } } } });
+      if (!current) throw new ApiError(404, "NOT_FOUND", "Project budget not found.");
+      if (current.revisions.length) {
+        const prior = current.revisions[0];
+        if (prior.action !== action.toUpperCase() || prior.reason !== data.reason || prior.version !== data.expectedVersion + 1) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was used for a different lifecycle action.");
+        return tx.corporateProjectBudget.findUnique({ where: { id }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } });
+      }
+      if (action === "activate" && current.status !== "DRAFT") throw new ApiError(409, "INVALID_PROJECT_BUDGET_STATE", "Only draft project budgets can be activated.");
+      if (action === "close" && current.status !== "ACTIVE") throw new ApiError(409, "INVALID_PROJECT_BUDGET_STATE", "Only active project budgets can be closed.");
+      if (action === "activate") {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${current.projectId}))`;
+        const overlap = await tx.corporateProjectBudget.findFirst({ where: { projectId: current.projectId, status: "ACTIVE", id: { not: id }, periodStart: { lte: current.periodEnd }, periodEnd: { gte: current.periodStart } }, select: { id: true } });
+        if (overlap) throw new ApiError(409, "ACTIVE_PROJECT_BUDGET_OVERLAP", "An active project budget already overlaps this period.");
+      }
+      const changed = await tx.corporateProjectBudget.updateMany({ where: { id, organizationId, version: data.expectedVersion, status: current.status }, data: { status: nextStatus, version: { increment: 1 } } });
+      if (!changed.count) throw new ApiError(409, "VERSION_CONFLICT", "Project budget changed. Refresh before continuing.");
+      const nextVersion = current.version + 1;
+      await tx.corporateProjectBudgetRevision.create({ data: { budgetId: id, version: nextVersion, action: action.toUpperCase(), totalMinor: current.totalMinor, snapshot: { fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: minorDto(current.totalMinor), status: nextStatus }, reason: data.reason, actorId: user.id, idempotencyKey } });
+      return tx.corporateProjectBudget.findUnique({ where: { id }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } });
+    });
+    return { data: projectBudgetDto(result) };
+  }
+
   if (write && resource === "budgets" && !id) {
     if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage budgets.");
     const rawKey = request.headers.get("idempotency-key");
@@ -746,6 +887,11 @@ async function route(request, path) {
     if (!(await db.department.findFirst({ where: { id: data.departmentId, organizationId } }))) {
       throw new ApiError(404, "NOT_FOUND", "Department not found.");
     }
+    if (data.projectId) {
+      const project = await db.corporateProject.findFirst({ where: { id: data.projectId, organizationId, departmentId: data.departmentId }, select: { id: true, status: true } });
+      if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "Project not found in the selected department and organization.");
+      if (["COMPLETED","CANCELLED"].includes(project.status)) throw new ApiError(409, "PROJECT_NOT_OPEN", "Expenses cannot be assigned to a completed or cancelled project.");
+    }
     const amountMinor = BigInt(data.amountMinor);
     const policy = await db.corporateExpensePolicy.findUnique({ where: { organizationId } });
     const policyFlags = evaluateExpensePolicy({ amountMinor, category: data.category }, policy);
@@ -757,6 +903,7 @@ async function route(request, path) {
     const sameRequest =
       saved.employeeId === user.id &&
       saved.departmentId === data.departmentId &&
+      (saved.projectId || null) === (data.projectId || null) &&
       saved.merchant === data.merchant &&
       saved.category === data.category &&
       saved.businessPurpose === data.businessPurpose &&
@@ -881,6 +1028,20 @@ async function route(request, path) {
       delegatedFrom: a.delegatedFrom ? { userId: a.delegatedFrom.id, name: a.delegatedFrom.name || a.delegatedFrom.email } : null,
     })) };
   }
+
+  if (resource === "projects") {
+    const projectWhere = { organizationId, ...(id ? { id } : {}), ...(query.get("status") ? { status: query.get("status") } : {}) };
+    const projects = await db.corporateProject.findMany({ where: projectWhere, include: { department: true, owner: true, budgets: { orderBy: { fiscalYear: "desc" }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } } }, orderBy: [{ updatedAt: "desc" }], take: 100 });
+    if (id && !projects.length) throw new ApiError(404, "NOT_FOUND", "Project not found.");
+    return id ? { data: corporateProjectDto(projects[0]) } : { data: projects.map(corporateProjectDto), meta };
+  }
+  if (resource === "project-budgets") {
+    const budgets = await db.corporateProjectBudget.findMany({ where: { organizationId, ...(id ? { id } : {}), ...(query.get("projectId") ? { projectId: query.get("projectId") } : {}) }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } }, orderBy: [{ fiscalYear: "desc" }, { createdAt: "desc" }], take: 100 });
+    if (id && !budgets.length) throw new ApiError(404, "NOT_FOUND", "Project budget not found.");
+    const data = await Promise.all(budgets.map(async b => projectBudgetDto({ ...b, performance: await loadProjectBudgetUsage(b) })));
+    return id ? { data: data[0] } : { data, meta };
+  }
+
   if (resource === "budgets" && id) {
     const plan = await db.budgetPlan.findFirst({
       where: { id, organizationId },
