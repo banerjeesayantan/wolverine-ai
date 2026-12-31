@@ -13,7 +13,7 @@ CREATE TABLE "Expense" ("id" TEXT NOT NULL PRIMARY KEY, "organizationId" TEXT NO
 CREATE UNIQUE INDEX "Expense_organizationId_idempotencyKey_key" ON "Expense"("organizationId","idempotencyKey");
 CREATE TABLE "ExpenseEvent" ("id" TEXT NOT NULL PRIMARY KEY, "expenseId" TEXT NOT NULL, "actorId" TEXT NOT NULL, "decision" TEXT NOT NULL, "reason" TEXT NOT NULL,
   "idempotencyKey" TEXT NOT NULL, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT "ExpenseEvent_expenseId_fkey" FOREIGN KEY ("expenseId") REFERENCES "Expense"("id") ON DELETE CASCADE ON UPDATE CASCADE);
+  CONSTRAINT "ExpenseEvent_expenseId_fkey" FOREIGN KEY ("expenseId") REFERENCES "Expense"("id") ON DELETE RESTRICT ON UPDATE CASCADE);
 CREATE UNIQUE INDEX "ExpenseEvent_expenseId_idempotencyKey_key" ON "ExpenseEvent"("expenseId","idempotencyKey");
 
 ALTER TABLE "Expense" ADD CONSTRAINT "Expense_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
