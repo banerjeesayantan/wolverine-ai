@@ -72,7 +72,7 @@ const sum = (list, key = "amountMinor") => {
 const pct = (part, whole) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
 const minorDto = (value) => {
   try {
-    return minorDto(value);
+    return safeMinorNumber(value);
   } catch {
     throw new ApiError(422, "AMOUNT_OUT_OF_RANGE", "A budget amount exceeds the safe integer API range.");
   }
