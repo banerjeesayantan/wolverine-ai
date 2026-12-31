@@ -123,6 +123,28 @@ describe("corporate organization activity feed", () => {
     expect(mocks.vendorEvents).not.toHaveBeenCalled();
   });
 
+  it("projects receipt upload metadata without exposing object keys or bytes", async () => {
+    mocks.receiptUploads.mockResolvedValue([{
+      id: "receipt-1", createdAt: now, uploadedById: "actor-1",
+      fileName: "receipt.png", contentType: "image/png", sizeBytes: 256,
+      sha256: "a".repeat(64), storageProvider: "r2", objectKey: "private/key",
+      expense: { id: "expense-1", merchant: "Travel" },
+    }]);
+
+    const result = await getCorporateActivityFeed({ organizationId, resourceType: "receipt" });
+
+    expect(result.items[0]).toMatchObject({
+      id: "receipt-1", resourceType: "receipt", resourceName: "Travel receipt",
+      action: "UPLOADED", actor: { id: "actor-1", name: "Finance Admin" },
+      snapshot: { fileName: "receipt.png", contentType: "image/png", sizeBytes: 256, storageProvider: "r2" },
+    });
+    expect(result.items[0].snapshot).not.toHaveProperty("objectKey");
+    expect(result.items[0].snapshot).not.toHaveProperty("data");
+    expect(mocks.receiptUploads).toHaveBeenCalledWith(expect.objectContaining({
+      where: { organizationId },
+    }));
+  });
+
   it("rejects malformed cursors, resource filters, and unsafe page sizes", async () => {
     await expect(getCorporateActivityFeed({ organizationId, cursor: "not-base64-json" })).rejects.toMatchObject({
       code: "INVALID_CURSOR", status: 400,
