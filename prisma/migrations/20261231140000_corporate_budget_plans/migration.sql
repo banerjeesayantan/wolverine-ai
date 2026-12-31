@@ -55,6 +55,7 @@ CREATE TABLE "corporate_budget_revisions" (
   "version" INTEGER NOT NULL,
   "totalMinor" BIGINT NOT NULL,
   "allocations" JSONB NOT NULL,
+  "snapshot" JSONB NOT NULL,
   "reason" TEXT NOT NULL,
   "actorId" TEXT NOT NULL,
   "idempotencyKey" TEXT NOT NULL,
