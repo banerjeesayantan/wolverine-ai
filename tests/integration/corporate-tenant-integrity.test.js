@@ -160,6 +160,21 @@ describe("corporate tenant integrity constraints", () => {
         'INSERT INTO "corporate_projects" ("id","organizationId","departmentId","ownerId","code","name","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())',
         [ids.projectA, ids.orgA, ids.deptA, ids.userA, "PROJ-A", "Tenant A Project", randomUUID()],
       );
+      await client.query("SAVEPOINT project_owner_tenant_check");
+      try {
+        await client.query(
+          'INSERT INTO "corporate_projects" ("id","organizationId","departmentId","ownerId","code","name","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())',
+          [randomUUID(), ids.orgA, ids.deptA, ids.userB, "CROSS-OWNER", "Invalid owner", randomUUID()],
+        );
+        throw new Error("Expected project tenant guard to reject an inactive cross-tenant owner");
+      } catch (error) {
+        if (error.message?.startsWith("Expected project tenant")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/active organization member/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT project_owner_tenant_check");
+        await client.query("RELEASE SAVEPOINT project_owner_tenant_check");
+      }
       await client.query("SAVEPOINT project_tenant_check");
       try {
         await client.query(
@@ -184,6 +199,26 @@ describe("corporate tenant integrity constraints", () => {
         'INSERT INTO "corporate_projects" ("id","organizationId","departmentId","ownerId","code","name","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,NOW())',
         [ids.projectA, ids.orgA, ids.deptA, ids.userA, "PROJ-B", "Project Budget Test", randomUUID()],
       );
+      const foreignProjectId = randomUUID();
+      await client.query(
+        'INSERT INTO "corporate_projects" ("id","organizationId","departmentId","ownerId","code","name","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())',
+        [foreignProjectId, ids.orgB, ids.deptB, ids.userB, "PROJ-OTHER", "Other tenant project", randomUUID()],
+      );
+      await client.query("SAVEPOINT project_budget_tenant_check");
+      try {
+        await client.query(
+          'INSERT INTO "corporate_project_budgets" ("id","organizationId","projectId","fiscalYear","periodStart","periodEnd","currency","totalMinor","idempotencyKey","createdById","updatedAt") VALUES ($1,$2,$3,2028,NOW()-INTERVAL \'1 day\',NOW()+INTERVAL \'1 year\',\'USD\',50000,$4,$5,NOW())',
+          [randomUUID(), ids.orgA, foreignProjectId, randomUUID(), ids.userA],
+        );
+        throw new Error("Expected project budget tenant guard to reject a foreign project");
+      } catch (error) {
+        if (error.message?.startsWith("Expected project budget")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/same organization/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT project_budget_tenant_check");
+        await client.query("RELEASE SAVEPOINT project_budget_tenant_check");
+      }
       const budgetId = randomUUID();
       await client.query(
         'INSERT INTO "corporate_project_budgets" ("id","organizationId","projectId","fiscalYear","periodStart","periodEnd","currency","totalMinor","idempotencyKey","createdById","updatedAt") VALUES ($1,$2,$3,2027,NOW()-INTERVAL \'1 day\',NOW()+INTERVAL \'1 year\',\'USD\',50000,$4,$5,NOW())',
