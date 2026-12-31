@@ -77,6 +77,17 @@ const vendorStatusInput = z.object({
   status: z.enum(["ACTIVE","INACTIVE","UNDER_REVIEW","BLOCKED"]),
   expectedVersion: z.number().int().positive(), reason: z.string().trim().min(1).max(500),
 });
+const integrationRequestInput = z.object({
+  providerKey: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9._-]{1,79}$/),
+  category: z.enum(["ACCOUNTING","ERP","IDENTITY","COMMUNICATION","STORAGE","HR","OTHER"]),
+  displayName: z.string().trim().min(1).max(120),
+  reason: z.string().trim().min(1).max(500),
+});
+const integrationCancelInput = z.object({
+  expectedVersion: z.number().int().positive(),
+  reason: z.string().trim().min(1).max(500),
+});
+
 
 const projectInput = z.object({ code: z.string().trim().min(1).max(80), name: z.string().trim().min(1).max(200), description: z.string().trim().max(2000).nullable().optional(), departmentId: text, ownerId: text.optional(), startsAt: z.coerce.date().nullable().optional(), endsAt: z.coerce.date().nullable().optional() });
 const projectBudgetInput = z.object({ fiscalYear: z.number().int().min(2000).max(2200), periodStart: z.coerce.date(), periodEnd: z.coerce.date(), totalMinor: minor, reason: z.string().trim().min(1).max(500).optional(), expectedVersion: z.number().int().positive().optional() });
@@ -715,6 +726,120 @@ async function route(request, path) {
     return { data: { ...saved, budgetMinor: Number(saved.budgetMinor) } };
   }
 
+
+  if (resource === "integrations" && !write) {
+    const integrations = await db.corporateIntegrationConnection.findMany({
+      where: { organizationId, ...(id ? { id } : {}) },
+      include: { events: { orderBy: { version: "desc" }, ...(id ? { take: 100 } : { take: 1 }) } },
+      orderBy: [{ category: "asc" }, { displayName: "asc" }], take: 100,
+    });
+    if (id && !integrations.length) throw new ApiError(404, "NOT_FOUND", "Integration request not found.");
+    const dto = (integration) => ({
+      id: integration.id, organizationId: integration.organizationId,
+      providerKey: integration.providerKey, category: integration.category,
+      displayName: integration.displayName, status: integration.status,
+      connectionEstablished: integration.status === "CONNECTED",
+      version: integration.version, requestedById: integration.requestedById,
+      createdAt: integration.createdAt, updatedAt: integration.updatedAt,
+      latestEvent: integration.events?.[0] ? {
+        action: integration.events[0].action, version: integration.events[0].version,
+        reason: integration.events[0].reason, createdAt: integration.events[0].createdAt,
+      } : null,
+    });
+    if (id) {
+      const events = await db.corporateIntegrationEvent.findMany({
+        where: { organizationId, integrationId: id }, orderBy: { version: "desc" }, take: 100,
+      });
+      return { data: dto(integrations[0]), events: events.map((event) => ({
+        action: event.action, version: event.version, reason: event.reason,
+        actorId: event.actorId, snapshot: event.snapshot, createdAt: event.createdAt,
+      })) };
+    }
+    return { data: integrations.map(dto), meta };
+  }
+
+  if (resource === "integrations" && write && !id) {
+    if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Only organization owners and admins may request integrations.");
+    const input = integrationRequestInput.parse(await request.json());
+    const headerKey = request.headers.get("idempotency-key");
+    if (!headerKey) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "An Idempotency-Key header is required.");
+    const snapshot = { providerKey: input.providerKey, category: input.category, displayName: input.displayName, status: "REQUESTED" };
+    const saved = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId + ":" + input.providerKey}))`;
+      const previous = await tx.corporateIntegrationEvent.findUnique({
+        where: { organizationId_idempotencyKey: { organizationId, idempotencyKey: headerKey } },
+        include: { integration: true },
+      });
+      if (previous) {
+        if (previous.reason !== input.reason || JSON.stringify(stableJson(previous.snapshot)) !== JSON.stringify(stableJson(snapshot))) {
+          throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different integration request.");
+        }
+        return previous.integration;
+      }
+      const existing = await tx.corporateIntegrationConnection.findUnique({
+        where: { organizationId_providerKey: { organizationId, providerKey: input.providerKey } },
+      });
+      let integration;
+      if (existing) {
+        if (existing.status !== "CANCELLED") throw new ApiError(409, "INTEGRATION_ALREADY_EXISTS", "An integration request or connection already exists for this provider.");
+        integration = await tx.corporateIntegrationConnection.update({
+          where: { id: existing.id },
+          data: { category: input.category, displayName: input.displayName, status: "REQUESTED", version: { increment: 1 }, updatedById: user.id, idempotencyKey: headerKey },
+        });
+      } else {
+        integration = await tx.corporateIntegrationConnection.create({
+          data: { organizationId, providerKey: input.providerKey, category: input.category, displayName: input.displayName, status: "REQUESTED", requestedById: user.id, updatedById: user.id, idempotencyKey: headerKey },
+        });
+      }
+      await tx.corporateIntegrationEvent.create({
+        data: {
+          organizationId, integrationId: integration.id, actorId: user.id,
+          action: existing ? "REQUESTED_AGAIN" : "REQUESTED",
+          version: integration.version, reason: input.reason, snapshot,
+          idempotencyKey: headerKey,
+        },
+      });
+      return integration;
+    });
+    return { data: { id: saved.id, organizationId, providerKey: saved.providerKey, category: saved.category, displayName: saved.displayName, status: saved.status, connectionEstablished: false, version: saved.version } };
+  }
+
+  if (resource === "integrations" && write && id && action === "cancel") {
+    if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Only organization owners and admins may cancel integration requests.");
+    const input = integrationCancelInput.parse(await request.json());
+    const headerKey = request.headers.get("idempotency-key");
+    if (!headerKey) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "An Idempotency-Key header is required.");
+    const saved = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId + ":" + id}))`;
+      const previous = await tx.corporateIntegrationEvent.findUnique({
+        where: { organizationId_idempotencyKey: { organizationId, idempotencyKey: headerKey } },
+        include: { integration: true },
+      });
+      if (previous) {
+        if (previous.integrationId !== id || previous.reason !== input.reason || previous.action !== "CANCELLED") {
+          throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for another operation.");
+        }
+        return previous.integration;
+      }
+      const current = await tx.corporateIntegrationConnection.findFirst({ where: { id, organizationId } });
+      if (!current) throw new ApiError(404, "NOT_FOUND", "Integration request not found.");
+      if (current.version !== input.expectedVersion) throw new ApiError(409, "VERSION_CONFLICT", "Integration request changed. Refresh before cancelling.");
+      if (current.status !== "REQUESTED") throw new ApiError(409, "INTEGRATION_NOT_CANCELLABLE", "Only a pending integration request can be cancelled.");
+      const updated = await tx.corporateIntegrationConnection.update({
+        where: { id }, data: { status: "CANCELLED", version: { increment: 1 }, updatedById: user.id, idempotencyKey: headerKey },
+      });
+      await tx.corporateIntegrationEvent.create({
+        data: {
+          organizationId, integrationId: id, actorId: user.id, action: "CANCELLED",
+          version: updated.version, reason: input.reason,
+          snapshot: { providerKey: updated.providerKey, category: updated.category, displayName: updated.displayName, status: updated.status },
+          idempotencyKey: headerKey,
+        },
+      });
+      return updated;
+    });
+    return { data: { id: saved.id, status: saved.status, version: saved.version, connectionEstablished: false } };
+  }
 
   if (write && resource === "vendors" && !id) {
     if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage vendors.");
