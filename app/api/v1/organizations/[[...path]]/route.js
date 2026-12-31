@@ -1110,6 +1110,46 @@ async function route(request, path) {
     return { data: { id: updated.id, status: updated.status } };
   }
 
+  if (write && resource === "members" && id && action === "transfer-ownership") {
+    if (role !== "OWNER") throw new ApiError(403, "FORBIDDEN", "Only the current organization owner can transfer ownership.");
+    const data = z.object({ reason: z.string().trim().min(1).max(500) }).parse(await request.json());
+    const transfer = await db.$transaction(async (tx) => {
+      const organization = await tx.organization.findFirst({
+        where: { id: organizationId, ownerId: user.id },
+        select: { id: true, ownerId: true },
+      });
+      if (!organization) throw new ApiError(409, "OWNER_CHANGED_CONCURRENTLY", "Organization ownership changed. Refresh and try again.");
+      const target = await tx.organizationMember.findFirst({ where: { id, organizationId } });
+      if (!target || target.status !== "ACTIVE" || target.role === "OWNER") {
+        throw new ApiError(409, "INVALID_OWNERSHIP_TARGET", "Choose an active non-owner organization member.");
+      }
+      const demoted = await tx.organizationMember.updateMany({
+        where: { organizationId, userId: user.id, role: "OWNER", status: "ACTIVE" },
+        data: { role: "ADMIN" },
+      });
+      if (demoted.count !== 1) throw new ApiError(409, "OWNER_CHANGED_CONCURRENTLY", "Your owner membership changed. Refresh and try again.");
+      const promoted = await tx.organizationMember.updateMany({
+        where: { id, organizationId, userId: target.userId, role: target.role, status: "ACTIVE" },
+        data: { role: "OWNER" },
+      });
+      if (promoted.count !== 1) throw new ApiError(409, "MEMBER_CHANGED_CONCURRENTLY", "The selected member changed. Refresh and try again.");
+      const changed = await tx.organization.updateMany({
+        where: { id: organizationId, ownerId: user.id },
+        data: { ownerId: target.userId },
+      });
+      if (changed.count !== 1) throw new ApiError(409, "OWNER_CHANGED_CONCURRENTLY", "Organization ownership changed. Refresh and try again.");
+      await tx.corporateMembershipEvent.create({
+        data: {
+          organizationId, actorId: user.id, targetUserId: target.userId,
+          action: "OWNER_TRANSFERRED", reason: data.reason,
+          snapshot: { previousOwnerId: user.id, ownerId: target.userId, previousRole: target.role, previousOwnerRole: "OWNER", previousOwnerNewRole: "ADMIN" },
+        },
+      });
+      return { previousOwnerId: user.id, ownerId: target.userId };
+    });
+    return { data: transfer };
+  }
+
   if (write && resource === "members" && id && action === "remove") {
     if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage members.");
     const data = z.object({ reason: z.string().trim().min(1).max(500) }).parse(await request.json());
