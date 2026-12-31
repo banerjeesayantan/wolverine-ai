@@ -484,4 +484,51 @@ describe("corporate tenant integrity constraints", () => {
   });
 });
 
+
+  it("keeps organization settings history tenant-scoped and immutable", async () => {
+    await fixture(async (client, ids) => {
+      const snapshot = { name: "Tenant A Updated", currency: "INR", timezone: "Asia/Kolkata", fiscalYearStartMonth: 4, version: 2 };
+      const eventId = randomUUID();
+      await client.query(
+        'INSERT INTO "corporate_organization_settings_events" ("id","organizationId","actorId","action","version","snapshot","reason","idempotencyKey") VALUES ($1,$2,$3,\'UPDATE\',2,$4::jsonb,\'Initial settings update\',$5)',
+        [eventId, ids.orgA, ids.userA, JSON.stringify(snapshot), randomUUID()],
+      );
+      const saved = await client.query(
+        'SELECT "version","snapshot" FROM "corporate_organization_settings_events" WHERE "id"=$1',
+        [eventId],
+      );
+      expect(saved.rows[0].version).toBe(2);
+      expect(saved.rows[0].snapshot).toEqual(snapshot);
+
+      await client.query("SAVEPOINT settings_actor_tenant_check");
+      try {
+        await client.query(
+          'INSERT INTO "corporate_organization_settings_events" ("id","organizationId","actorId","action","version","snapshot","reason","idempotencyKey") VALUES ($1,$2,$3,\'UPDATE\',3,$4::jsonb,\'Cross tenant actor\',$5)',
+          [randomUUID(), ids.orgA, ids.userB, JSON.stringify({ ...snapshot, version: 3 }), randomUUID()],
+        );
+        throw new Error("Expected settings event trigger to reject a cross-tenant actor");
+      } catch (error) {
+        if (error.message?.startsWith("Expected settings event")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/active member/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT settings_actor_tenant_check");
+        await client.query("RELEASE SAVEPOINT settings_actor_tenant_check");
+      }
+
+      await client.query("SAVEPOINT settings_immutable_check");
+      try {
+        await client.query('UPDATE "corporate_organization_settings_events" SET "reason"=\'tampered\' WHERE "id"=$1', [eventId]);
+        throw new Error("Expected settings event trigger to reject mutation");
+      } catch (error) {
+        if (error.message?.startsWith("Expected settings event")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/immutable/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT settings_immutable_check");
+        await client.query("RELEASE SAVEPOINT settings_immutable_check");
+      }
+    });
+  });
+
 afterAll(async () => pool.end());
