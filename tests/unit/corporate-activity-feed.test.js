@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   expenses: vi.fn(),
   expenseEvents: vi.fn(),
+  receiptUploads: vi.fn(),
   budgetRevisions: vi.fn(),
   projectBudgetRevisions: vi.fn(),
   vendorEvents: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock("@/lib/prisma", () => ({
   db: {
     expense: { findMany: mocks.expenses },
     expenseEvent: { findMany: mocks.expenseEvents },
+    corporateExpenseReceipt: { findMany: mocks.receiptUploads },
     budgetRevision: { findMany: mocks.budgetRevisions },
     corporateProjectBudgetRevision: { findMany: mocks.projectBudgetRevisions },
     corporateVendorEvent: { findMany: mocks.vendorEvents },
@@ -35,7 +37,7 @@ describe("corporate organization activity feed", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     for (const fn of [
-      mocks.expenses, mocks.expenseEvents, mocks.budgetRevisions,
+      mocks.expenses, mocks.expenseEvents, mocks.receiptUploads, mocks.budgetRevisions,
       mocks.projectBudgetRevisions, mocks.vendorEvents, mocks.integrationEvents,
       mocks.settingsEvents, mocks.assignments,
     ]) fn.mockResolvedValue([]);
@@ -46,6 +48,12 @@ describe("corporate organization activity feed", () => {
     mocks.expenses.mockResolvedValue([{
       id: "expense-1", merchant: "Travel", employeeId: "actor-1",
       amountMinor: 12000n, currency: "USD", category: "Travel", status: "pending", createdAt: now,
+    }]);
+    mocks.receiptUploads.mockResolvedValue([{
+      id: "receipt-1", createdAt: new Date("2026-12-31T09:30:00.000Z"),
+      uploadedById: "actor-1", fileName: "receipt.png", contentType: "image/png",
+      sizeBytes: 256, sha256: "a".repeat(64), storageProvider: "database",
+      expense: { id: "expense-1", merchant: "Travel" },
     }]);
     mocks.budgetRevisions.mockResolvedValue([{
       id: "budget-event-1", createdAt: new Date("2026-12-30T10:00:00.000Z"),
@@ -67,6 +75,10 @@ describe("corporate organization activity feed", () => {
       where: { organizationId },
       take: 2,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    }));
+    expect(mocks.receiptUploads).toHaveBeenCalledWith(expect.objectContaining({
+      where: { organizationId },
+      take: 2,
     }));
     expect(mocks.budgetRevisions).toHaveBeenCalledWith(expect.objectContaining({
       where: { budgetPlan: { organizationId } },
@@ -106,6 +118,7 @@ describe("corporate organization activity feed", () => {
       },
     }));
     expect(mocks.expenseEvents).toHaveBeenCalled();
+    expect(mocks.receiptUploads).not.toHaveBeenCalled();
     expect(mocks.budgetRevisions).not.toHaveBeenCalled();
     expect(mocks.vendorEvents).not.toHaveBeenCalled();
   });
