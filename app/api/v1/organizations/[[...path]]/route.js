@@ -13,6 +13,7 @@ import { validateReceiptUpload } from "@/lib/security/file-validation";
 import { isVendorStatusTransitionAllowed } from "@/lib/corporate/vendors";
 import { addCorporateReportAmount, createCorporateReportTotals } from "@/lib/corporate/reports";
 import { deliverCorporateNotification } from "@/lib/corporate/notification-delivery";
+import { toCsv } from "@/lib/corporate/csv";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
@@ -374,6 +375,60 @@ async function route(request, path) {
   const where = { organizationId };
   const currency = organization.currency;
   const query = new URL(request.url).searchParams;
+
+  if (resource === "reports" && id === "expenses" && action === "export.csv" && !write) {
+    if (!["OWNER", "ADMIN", "FINANCE_MANAGER"].includes(role)) {
+      throw new ApiError(403, "FORBIDDEN", "Only organization finance administrators can export expense data.");
+    }
+    const from = query.get("from");
+    const to = query.get("to");
+    const validDate = (value) => /^\\d{4}-\\d{2}-\\d{2}$/.test(value || "") && !Number.isNaN(Date.parse(`${value}T00:00:00.000Z`)) && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
+    if (!validDate(from) || !validDate(to)) {
+      throw new ApiError(400, "INVALID_REPORT_PERIOD", "Provide from and to as valid YYYY-MM-DD calendar dates.");
+    }
+    const periodStart = new Date(`${from}T00:00:00.000Z`);
+    const periodEndExclusive = new Date(Date.parse(`${to}T00:00:00.000Z`) + 86400000);
+    if (periodEndExclusive <= periodStart) {
+      throw new ApiError(400, "INVALID_REPORT_PERIOD", "The report end date must not precede its start date.");
+    }
+    if (periodEndExclusive.getTime() - periodStart.getTime() > 366 * 2 * 86400000) {
+      throw new ApiError(400, "REPORT_PERIOD_TOO_LARGE", "Report periods are limited to 24 months.");
+    }
+    const expenses = await db.expense.findMany({
+      where: { organizationId, currency, expenseDate: { gte: periodStart, lt: periodEndExclusive } },
+      orderBy: [{ expenseDate: "desc" }, { id: "desc" }],
+      take: 10001,
+      select: {
+        id: true, expenseDate: true, merchant: true, category: true, amountMinor: true,
+        currency: true, status: true, businessPurpose: true,
+        department: { select: { name: true } },
+        employee: { select: { email: true } },
+        project: { select: { code: true, name: true } },
+        vendor: { select: { code: true, name: true } },
+      },
+    });
+    if (expenses.length > 10000) {
+      throw new ApiError(413, "EXPORT_TOO_LARGE", "This export exceeds 10,000 expenses. Narrow the date range and try again.");
+    }
+    const csv = toCsv([
+      ["expense_id", "expense_date_utc", "merchant", "category", "amount_minor", "currency", "status", "department", "project_code", "project_name", "vendor_code", "vendor_name", "submitter_email", "business_purpose"],
+      ...expenses.map((expense) => [
+        expense.id, expense.expenseDate.toISOString().slice(0, 10), expense.merchant, expense.category,
+        expense.amountMinor.toString(), expense.currency, expense.status, expense.department?.name || "",
+        expense.project?.code || "", expense.project?.name || "", expense.vendor?.code || "",
+        expense.vendor?.name || "", expense.employee?.email || "", expense.businessPurpose,
+      ]),
+    ]);
+    return new Response(csv, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="wolverine-expenses-${from}-to-${to}.csv"`,
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
 
   if (resource === "reports" && !write) {
     if (!["overview", "department-spend", "project-spend", "vendor-spend", "category-spend"].includes(id)) {
