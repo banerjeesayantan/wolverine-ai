@@ -75,7 +75,7 @@ Budget plans are organization-owned and separate from the legacy personal-financ
 | POST | `/api/v1/organizations/:organizationId/budgets/:budgetId/activate` | Activate a draft plan using an expected version |
 | POST | `/api/v1/organizations/:organizationId/budgets/:budgetId/close` | Close an active plan using an expected version |
 
-Each plan records its organization, fiscal year, period, currency, total, lifecycle status, creator, and optimistic version. Department allocations must reference departments in the same organization, be unique within the plan, and not exceed the plan total. Each creation, revision, activation, and closure writes an immutable `BudgetRevision` snapshot with actor, reason, idempotency key, and version. A stale expected version returns `409 VERSION_CONFLICT`; closed plans cannot be revised or reactivated. The API exposes integer minor units only and never uses floating-point arithmetic for budget totals.
+Each plan records its organization, fiscal year, period, currency, total, lifecycle status, creator, and optimistic version. Department allocations must reference departments in the same organization, be unique within the plan, and not exceed the plan total. Each creation, revision, activation, and closure writes an immutable `BudgetRevision` snapshot with action type, lifecycle status, actor, reason, idempotency key, and version. A stale expected version returns `409 VERSION_CONFLICT`; closed plans cannot be revised or reactivated. The API exposes integer minor units only and never uses floating-point arithmetic for budget totals.
 
 ## Frontend surface-to-domain map
 
