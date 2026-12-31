@@ -62,7 +62,7 @@ Invitation tokens are generated with cryptographically secure randomness, stored
 | POST | `/api/v1/organizations/{organizationId}/projects/{projectId}/status` | Change project lifecycle status with expectedVersion | Finance administrator; versioned lifecycle transitions |
 | GET | `/api/v1/organizations/{organizationId}/project-budgets` | List project budgets and calculated actual/committed spend | Active organization member; optional `projectId` filter |
 | POST | `/api/v1/organizations/{organizationId}/project-budgets?projectId={projectId}` | Create one project budget per fiscal year | Finance administrator; Idempotency-Key required |
-| GET | `/api/v1/organizations/{organizationId}/project-budgets/{budgetId}` | Read project budget performance and latest revision | Active organization member |
+| GET | `/api/v1/organizations/{organizationId}/project-budgets/{budgetId}` | Read project budget performance and immutable revision history | Active organization member |
 | POST | `/api/v1/organizations/{organizationId}/project-budgets/{budgetId}/revise` | Revise a draft project budget with optimistic concurrency | Finance administrator; Idempotency-Key required |
 | POST | `/api/v1/organizations/{organizationId}/project-budgets/{budgetId}/activate` | Activate a project budget after overlap validation | Finance administrator; Idempotency-Key required |
 | POST | `/api/v1/organizations/{organizationId}/project-budgets/{budgetId}/close` | Close an active project budget | Finance administrator; Idempotency-Key required |
@@ -106,7 +106,7 @@ Each plan records its organization, fiscal year, period, currency, total, lifecy
 | Financial Insights | Evidence-backed insight records and provenance | Personal-finance insights exist; corporate organization-scoped insight API is not implemented |
 | Departments | Department, cost center, manager, allocation, status | Partial: name and budget only |
 | Team & Access | Organization members, invitations, roles, permission checks | Partial: membership persistence and role checks exist; invitation and member-management endpoints are implemented; authenticated end-to-end tests remain pending |
-| Project Budgets | Projects, project allocations, commitments, actuals | Not implemented |
+| Project Budgets | Project registry, department linkage, fiscal-year budgets, revisions, actuals and commitments | Partially implemented; multi-department allocations and project-level approvals remain |
 | Vendor Management | Vendors, payment terms, categories, risk/compliance metadata | Not implemented |
 | Settings | Organization profile, fiscal calendar, currency, policies, integrations | Not implemented |
 
