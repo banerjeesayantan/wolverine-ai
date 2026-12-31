@@ -4,13 +4,25 @@ import { requireApiUser } from "@/lib/auth/require-api-user";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { toSafeError, UnauthorizedError } from "@/lib/errors";
 
-const cors = {
-  "Access-Control-Allow-Origin": process.env.FRONTEND_ORIGIN || "http://localhost:3001",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type, Idempotency-Key",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Credentials": "true",
-  Vary: "Origin",
-};
+function corsHeaders(request) {
+  const configuredOrigin = process.env.FRONTEND_ORIGIN || (
+    process.env.NODE_ENV !== "production" ? "http://localhost:3001" : null
+  );
+  const requestOrigin = request.headers.get("origin");
+  const headers = new Headers({
+    "Access-Control-Allow-Headers": "Authorization, Content-Type, Idempotency-Key",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Credentials": "true",
+    "Access-Control-Max-Age": "600",
+    Vary: "Origin",
+  });
+
+  // Never advertise the configured frontend origin to an unrelated caller.
+  if (requestOrigin && configuredOrigin && requestOrigin === configuredOrigin) {
+    headers.set("Access-Control-Allow-Origin", configuredOrigin);
+  }
+  return headers;
+}
 const text = z.string().trim().min(1).max(200);
 const minor = z.number().int().positive().max(1e13);
 const departmentInput = z.object({ name: text, budgetMinor: minor });
@@ -31,7 +43,7 @@ const OPEN = ["pending", "in_review", "flagged"];
 class ApiError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
 }
-const reply = (body, status = 200) => Response.json(body, { status, headers: cors });
+const reply = (body, status = 200, request) => Response.json(body, { status, headers: corsHeaders(request) });
 const sum = (list, key = "amountMinor") => list.reduce((total, item) => total + Number(item[key]), 0);
 const pct = (part, whole) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
 
@@ -213,10 +225,10 @@ async function route(request, path) {
 async function handle(request, context) {
   try {
     const { path = [] } = await context.params;
-    return reply(await route(request, path));
+    return reply(await route(request, path), 200, request);
   } catch (error) {
-    if (error instanceof ApiError) return reply({ error: { code: error.code, message: error.message } }, error.status);
-    if (error instanceof UnauthorizedError) return reply({ error: { code: "UNAUTHENTICATED", message: error.message } }, 401);
+    if (error instanceof ApiError) return reply({ error: { code: error.code, message: error.message } }, error.status, request);
+    if (error instanceof UnauthorizedError) return reply({ error: { code: "UNAUTHENTICATED", message: error.message } }, 401, request);
     const invalid = error instanceof z.ZodError;
     const safe = toSafeError(error, "corporate-api");
     return reply(
@@ -228,4 +240,4 @@ async function handle(request, context) {
 
 export const GET = handle;
 export const POST = handle;
-export const OPTIONS = () => new Response(null, { status: 204, headers: cors });
+export const OPTIONS = (request) => new Response(null, { status: 204, headers: corsHeaders(request) });
