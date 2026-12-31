@@ -181,6 +181,36 @@ describe("corporate tenant integrity constraints", () => {
         await client.query("RELEASE SAVEPOINT vendor_actor_tenant_check");
       }
 
+      await client.query("SAVEPOINT vendor_org_immutable_check");
+      try {
+        await client.query('UPDATE "corporate_vendors" SET "organizationId"=$1,"updatedById"=$2 WHERE "id"=$3', [ids.orgB, ids.userB, ids.vendorA]);
+        throw new Error("Expected vendor organization ownership to be immutable");
+      } catch (error) {
+        if (error.message?.startsWith("Expected vendor organization")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/ownership is immutable/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT vendor_org_immutable_check");
+        await client.query("RELEASE SAVEPOINT vendor_org_immutable_check");
+      }
+
+      await client.query("SAVEPOINT blocked_vendor_expense_check");
+      try {
+        await client.query('UPDATE "corporate_vendors" SET "status"=\'BLOCKED\' WHERE "id"=$1', [ids.vendorA]);
+        await client.query(
+          'INSERT INTO "Expense" ("id","organizationId","departmentId","vendorId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,$5,\'Blocked Vendor\',\'Services\',\'Blocked vendor expense\',NOW(),\'USD\',1000,$6,NOW())',
+          [randomUUID(), ids.orgA, ids.deptA, ids.vendorA, ids.userA, randomUUID()],
+        );
+        throw new Error("Expected blocked vendor to be rejected on expense attribution");
+      } catch (error) {
+        if (error.message?.startsWith("Expected blocked vendor")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/vendor must be active/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT blocked_vendor_expense_check");
+        await client.query("RELEASE SAVEPOINT blocked_vendor_expense_check");
+      }
+
       await client.query("SAVEPOINT expense_vendor_tenant_check");
       try {
         await client.query(
