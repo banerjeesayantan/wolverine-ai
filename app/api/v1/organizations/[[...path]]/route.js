@@ -54,7 +54,7 @@ const expensePolicyInput = z.object({
 const projectInput = z.object({ code: z.string().trim().min(1).max(80), name: z.string().trim().min(1).max(200), description: z.string().trim().max(2000).nullable().optional(), departmentId: text, ownerId: text.optional(), startsAt: z.coerce.date().nullable().optional(), endsAt: z.coerce.date().nullable().optional() });
 const projectBudgetInput = z.object({ fiscalYear: z.number().int().min(2000).max(2200), periodStart: z.coerce.date(), periodEnd: z.coerce.date(), totalMinor: minor, reason: z.string().trim().min(1).max(500).optional(), expectedVersion: z.number().int().positive().optional() });
 const projectRevisionInput = projectBudgetInput.extend({ reason: z.string().trim().min(1).max(500), expectedVersion: z.number().int().positive() });
-const projectStatusInput = z.object({ status: z.enum(["PLANNED","ACTIVE","ON_HOLD","COMPLETED","CANCELLED"]) });
+const projectStatusInput = z.object({ status: z.enum(["PLANNED","ACTIVE","ON_HOLD","COMPLETED","CANCELLED"]), expectedVersion: z.number().int().positive() });
 const budgetRevisionInput = budgetPlanInput.extend({
   reason: z.string().trim().min(1).max(500),
   expectedVersion: z.number().int().positive(),
@@ -584,6 +584,9 @@ async function route(request, path) {
 
   if (write && resource === "projects" && !id) {
     if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage projects.");
+    const rawKey = request.headers.get("idempotency-key");
+    if (!rawKey) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required.");
+    const idempotencyKey = text.parse(rawKey);
     const data = projectInput.parse(await request.json());
     if (data.startsAt && data.endsAt && data.endsAt < data.startsAt) throw new ApiError(400, "INVALID_PERIOD", "Project end date cannot precede its start date.");
     const ownerId = data.ownerId || user.id;
@@ -593,14 +596,27 @@ async function route(request, path) {
     ]);
     if (!department) throw new ApiError(404, "DEPARTMENT_NOT_FOUND", "Department not found in this organization.");
     if (!owner) throw new ApiError(422, "INVALID_PROJECT_OWNER", "Project owner must be an active organization member.");
-    const project = await db.corporateProject.create({ data: { organizationId, departmentId: data.departmentId, ownerId, code: data.code, name: data.name, description: data.description || null, startsAt: data.startsAt || null, endsAt: data.endsAt || null }, include: { department: true, owner: true } });
+    const project = await db.corporateProject.upsert({
+      where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
+      update: {},
+      create: { organizationId, departmentId: data.departmentId, ownerId, code: data.code, name: data.name, description: data.description || null, startsAt: data.startsAt || null, endsAt: data.endsAt || null, idempotencyKey },
+      include: { department: true, owner: true },
+    });
+    const sameRequest = project.departmentId === data.departmentId && project.ownerId === ownerId &&
+      project.code === data.code && project.name === data.name && project.description === (data.description || null) &&
+      project.startsAt?.getTime() === (data.startsAt || null)?.getTime() && project.endsAt?.getTime() === (data.endsAt || null)?.getTime();
+    if (!sameRequest) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different project.");
     return { data: corporateProjectDto(project) };
   }
   if (write && resource === "projects" && id && action === "status") {
     if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot change project status.");
-    const { status } = projectStatusInput.parse(await request.json());
-    const project = await db.corporateProject.updateMany({ where: { id, organizationId }, data: { status } });
-    if (!project.count) throw new ApiError(404, "NOT_FOUND", "Project not found.");
+    const { status, expectedVersion } = projectStatusInput.parse(await request.json());
+    const project = await db.corporateProject.updateMany({ where: { id, organizationId, version: expectedVersion }, data: { status, version: { increment: 1 } } });
+    if (!project.count) {
+      const exists = await db.corporateProject.findFirst({ where: { id, organizationId }, select: { id: true } });
+      if (!exists) throw new ApiError(404, "NOT_FOUND", "Project not found.");
+      throw new ApiError(409, "VERSION_CONFLICT", "Project changed. Refresh before changing its status.");
+    }
     const saved = await db.corporateProject.findFirst({ where: { id, organizationId }, include: { department: true, owner: true, budgets: { orderBy: { fiscalYear: "desc" }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } } } });
     return { data: corporateProjectDto(saved) };
   }
