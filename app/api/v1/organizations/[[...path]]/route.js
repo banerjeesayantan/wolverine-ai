@@ -527,7 +527,7 @@ async function route(request, path) {
     const memberships = await db.organizationMember.findMany({
       where: { userId: user.id, status: "ACTIVE" },
       include: { organization: true },
-      orderBy: { createdAt: "asc" },
+      orderBy: { createdAt: "asc" }, take: 100,
     });
     return { data: memberships.map(({ organization: org, role }) => ({ id: org.id, name: org.name, currency: org.currency, role })) };
   }
@@ -2080,7 +2080,7 @@ async function route(request, path) {
       ? db.expense.groupBy({ by: ["status"], where: listWhere, _sum: { amountMinor: true }, _count: { id: true } })
       : Promise.resolve([]);
     [departments, expenses, expenseSummaryGroups] = await Promise.all([
-      resource === "departments" ? db.department.findMany({ where, orderBy: { name: "asc" } }) : Promise.resolve([]),
+      resource === "departments" ? db.department.findMany({ where, orderBy: { name: "asc" }, take: 100 }) : Promise.resolve([]),
       expenseQuery,
       summaryQuery,
     ]);
@@ -2108,7 +2108,7 @@ async function route(request, path) {
         assignedBy: { select: { id: true, name: true, email: true } },
         delegatedFrom: { select: { id: true, name: true, email: true } },
       },
-      orderBy: { createdAt: "asc" },
+      orderBy: { createdAt: "asc" }, take: 100,
     });
     return { data: assignments.map((a) => ({
       id: a.id, status: a.status, reason: a.reason, createdAt: a.createdAt,
@@ -2155,7 +2155,7 @@ async function route(request, path) {
   if (resource === "budgets" && id) {
     const plan = await db.budgetPlan.findFirst({
       where: { id, organizationId },
-      include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" } } },
+      include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 100 } },
     });
     if (!plan) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
     const performance = await loadBudgetUsage(plan);
@@ -2168,7 +2168,7 @@ async function route(request, path) {
     const plans = await db.budgetPlan.findMany({
       where: { organizationId },
       include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } },
-      orderBy: [{ fiscalYear: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ fiscalYear: "desc" }, { createdAt: "desc" }], take: 100,
     });
     const data = await Promise.all(plans.map(async (plan) => {
       const performance = await loadBudgetUsage(plan);
