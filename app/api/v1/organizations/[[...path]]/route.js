@@ -882,7 +882,11 @@ async function route(request, path) {
 
 
   if (resource === "notifications" && !write) {
-    const limit = Math.min(Math.max(Number(query.get("limit") || 30), 1), 100);
+    const rawLimit = query.get("limit");
+    const limit = rawLimit === null ? 30 : Number(rawLimit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || (rawLimit !== null && !/^\\d+$/.test(rawLimit))) {
+      throw new ApiError(400, "INVALID_PAGE_SIZE", "Notification page size must be an integer between 1 and 100.");
+    }
     const unreadOnly = query.get("unread") === "true";
     const [items, unreadCount] = await Promise.all([
       db.corporateNotification.findMany({
