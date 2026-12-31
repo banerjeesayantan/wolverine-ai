@@ -247,6 +247,7 @@ async function handle(request, context) {
     return reply(
       { error: { code: invalid ? "INVALID_REQUEST" : safe.code || "INTERNAL_ERROR", message: safe.message } },
       invalid ? 400 : safe.status || 500,
+      request,
     );
   }
 }
