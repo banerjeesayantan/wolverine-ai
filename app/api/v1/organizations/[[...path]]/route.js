@@ -44,7 +44,13 @@ class ApiError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
 }
 const reply = (body, status = 200, request) => Response.json(body, { status, headers: corsHeaders(request) });
-const sum = (list, key = "amountMinor") => list.reduce((total, item) => total + Number(item[key]), 0);
+const sum = (list, key = "amountMinor") => {
+  const total = list.reduce((value, item) => value + BigInt(item[key]), 0n);
+  if (total > BigInt(Number.MAX_SAFE_INTEGER) || total < BigInt(Number.MIN_SAFE_INTEGER)) {
+    throw new ApiError(422, "AMOUNT_OUT_OF_RANGE", "The requested aggregate exceeds the supported integer money range.");
+  }
+  return Number(total);
+};
 const pct = (part, whole) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
 
 function expenseDto(e) {
