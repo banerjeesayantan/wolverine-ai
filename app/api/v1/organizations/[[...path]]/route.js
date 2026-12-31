@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "@/lib/prisma";
-import { requireUser } from "@/lib/auth/require-user";
+import { requireApiUser } from "@/lib/auth/require-api-user";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { toSafeError, UnauthorizedError } from "@/lib/errors";
 
@@ -8,6 +8,7 @@ const cors = {
   "Access-Control-Allow-Origin": process.env.FRONTEND_ORIGIN || "http://localhost:3001",
   "Access-Control-Allow-Headers": "Authorization, Content-Type, Idempotency-Key",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Credentials": "true",
   Vary: "Origin",
 };
 const text = z.string().trim().min(1).max(200);
@@ -83,7 +84,7 @@ async function review(request, user, organizationId, expenseId) {
 }
 
 async function route(request, path) {
-  const { user, clerkUserId } = await requireUser();
+  const { user, clerkUserId } = await requireApiUser(request);
   const write = request.method === "POST";
   if (write) await enforceRateLimit(clerkUserId);
 
@@ -214,8 +215,11 @@ async function handle(request, context) {
     if (error instanceof ApiError) return reply({ error: { code: error.code, message: error.message } }, error.status);
     if (error instanceof UnauthorizedError) return reply({ error: { code: "UNAUTHENTICATED", message: error.message } }, 401);
     const invalid = error instanceof z.ZodError;
-    const message = toSafeError(error, "corporate-api").message;
-    return reply({ error: { code: invalid ? "INVALID_REQUEST" : "INTERNAL_ERROR", message } }, invalid ? 400 : 500);
+    const safe = toSafeError(error, "corporate-api");
+    return reply(
+      { error: { code: invalid ? "INVALID_REQUEST" : safe.code || "INTERNAL_ERROR", message: safe.message } },
+      invalid ? 400 : safe.status || 500,
+    );
   }
 }
 
