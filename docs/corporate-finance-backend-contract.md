@@ -60,6 +60,11 @@ Invitation tokens are generated with cryptographically secure randomness, stored
 | POST | `/api/v1/organizations/{organizationId}/projects` | Create a project with department and active member owner | Finance administrator; unique organization project code; Idempotency-Key required |
 | GET | `/api/v1/organizations/{organizationId}/projects/{projectId}` | Read project details and fiscal-year budgets | Active organization member |
 | POST | `/api/v1/organizations/{organizationId}/projects/{projectId}/status` | Change project lifecycle status with expectedVersion | Finance administrator; versioned lifecycle transitions |
+| GET | `/api/v1/organizations/{organizationId}/vendors` | List vendors with optional status/category filters | Active organization member; bounded to 100 records |
+| POST | `/api/v1/organizations/{organizationId}/vendors` | Create an organization vendor with payment terms and risk classification | Finance administrator; Idempotency-Key required |
+| GET | `/api/v1/organizations/{organizationId}/vendors/{vendorId}` | Read vendor profile, expense count, and immutable audit history | Active organization member |
+| POST | `/api/v1/organizations/{organizationId}/vendors/{vendorId}/update` | Replace vendor profile fields with optimistic concurrency | Finance administrator; expectedVersion, reason, and Idempotency-Key required |
+| POST | `/api/v1/organizations/{organizationId}/vendors/{vendorId}/status` | Change vendor lifecycle status | Finance administrator; expectedVersion, reason, and Idempotency-Key required |
 | GET | `/api/v1/organizations/{organizationId}/project-budgets` | List project budgets and calculated actual/committed spend | Active organization member; optional `projectId` filter |
 | POST | `/api/v1/organizations/{organizationId}/project-budgets?projectId={projectId}` | Create one project budget per fiscal year | Finance administrator; Idempotency-Key required |
 | GET | `/api/v1/organizations/{organizationId}/project-budgets/{budgetId}` | Read project budget performance and immutable revision history | Active organization member |
@@ -107,7 +112,7 @@ Each plan records its organization, fiscal year, period, currency, total, lifecy
 | Departments | Department, cost center, manager, allocation, status | Partial: name and budget only |
 | Team & Access | Organization members, invitations, roles, permission checks | Partial: membership persistence and role checks exist; invitation and member-management endpoints are implemented; authenticated end-to-end tests remain pending |
 | Project Budgets | Project registry, department linkage, fiscal-year budgets, revisions, actuals and commitments | Partially implemented; multi-department allocations and project-level approvals remain |
-| Vendor Management | Vendors, payment terms, categories, risk/compliance metadata | Not implemented |
+| Vendor Management | Vendor registry, payment terms, contact metadata, manual risk level, lifecycle status, expense attribution, audit history | Partially implemented; invoices, payment execution, compliance workflows, and vendor merge/deletion remain |
 | Settings | Organization profile, fiscal calendar, currency, policies, integrations | Not implemented |
 
 ## Target domain model
@@ -130,6 +135,12 @@ The corporate bounded context should evolve around these organization-owned reso
 - **ReportSnapshot / FinancialInsight** — generated period, currency, evidence, calculation version and provenance.
 
 Do not add speculative columns to the legacy personal-finance tables to represent corporate concepts. Keep corporate models in a clearly named schema section and corporate services under `services/corporate/`.
+
+## Vendor management
+
+Vendors are organization-owned master records with a unique organization-scoped code, display/legal names, category, contact metadata, payment terms (0–365 days), default currency, manually maintained risk level, lifecycle status, version, and idempotency key. Finance administrators can create, update, and change status; all active organization members can read vendor records. Vendor profile updates and status changes require an expected version, a reason, and an idempotency key. Status transitions are constrained: ACTIVE may move to INACTIVE, UNDER_REVIEW, or BLOCKED; INACTIVE may move to ACTIVE, UNDER_REVIEW, or BLOCKED; UNDER_REVIEW may move to ACTIVE, INACTIVE, or BLOCKED; BLOCKED may move only to UNDER_REVIEW or INACTIVE. Every create/update/status change writes an immutable versioned vendor event with an actor and snapshot. PostgreSQL triggers enforce active same-organization actors and immutable event history.
+
+Expenses may optionally reference a vendor. New expense submissions can reference only an ACTIVE vendor in the same organization; the database independently enforces that boundary. Changing a vendor to inactive, under review, or blocked does not rewrite historical expenses, but prevents new expense attribution. Vendor default currency is reference metadata only; expense amounts continue to use the organization currency and no FX conversion is performed. This API does not store bank account/payment credentials, initiate payments, reconcile invoices, or calculate vendor risk automatically. Vendor deletion and merge workflows are intentionally not exposed.
 
 ## Projects and project budgets
 
