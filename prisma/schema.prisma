@@ -31,6 +31,9 @@ model User {
   updatedCorporateExpensePolicies CorporateExpensePolicy[] @relation("CorporateExpensePolicyUpdatedBy")
   submittedExpenses Expense[] @relation("ExpenseEmployee")
   uploadedCorporateReceipts CorporateExpenseReceipt[] @relation("CorporateReceiptUploader")
+  assignedCorporateApprovals CorporateApprovalAssignment[] @relation("CorporateApprovalReviewer")
+  createdCorporateAssignments CorporateApprovalAssignment[] @relation("CorporateApprovalAssigner")
+  delegatedCorporateAssignments CorporateApprovalAssignment[] @relation("CorporateApprovalDelegator")
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -282,6 +285,7 @@ model Organization {
   budgetPlans           BudgetPlan[]
   expensePolicy         CorporateExpensePolicy?
   receipts              CorporateExpenseReceipt[]
+  approvalAssignments   CorporateApprovalAssignment[]
 }
 
 model OrganizationMember {
@@ -360,6 +364,7 @@ model Expense {
   updatedAt       DateTime       @updatedAt
   events          ExpenseEvent[]
   receipt         CorporateExpenseReceipt?
+  approvalAssignments CorporateApprovalAssignment[]
 
   @@unique([organizationId, idempotencyKey])
 }
@@ -501,4 +506,33 @@ model CorporateExpenseReceipt {
 
   @@index([organizationId, createdAt])
   @@map("corporate_expense_receipts")
+}
+
+
+enum CorporateApprovalAssignmentStatus {
+  ACTIVE
+  REPLACED
+  COMPLETED
+}
+
+model CorporateApprovalAssignment {
+  id             String                           @id @default(uuid())
+  organizationId String
+  organization   Organization                     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  expenseId      String
+  expense        Expense                          @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  reviewerId     String
+  reviewer       User                             @relation("CorporateApprovalReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  assignedById   String
+  assignedBy     User                             @relation("CorporateApprovalAssigner", fields: [assignedById], references: [id], onDelete: Restrict)
+  delegatedFromId String?
+  delegatedFrom  User?                            @relation("CorporateApprovalDelegator", fields: [delegatedFromId], references: [id], onDelete: Restrict)
+  status         CorporateApprovalAssignmentStatus @default(ACTIVE)
+  reason         String                           @db.VarChar(500)
+  createdAt      DateTime                         @default(now())
+  updatedAt      DateTime                         @updatedAt
+
+  @@index([organizationId, reviewerId, status, createdAt])
+  @@index([expenseId, createdAt])
+  @@map("corporate_approval_assignments")
 }
