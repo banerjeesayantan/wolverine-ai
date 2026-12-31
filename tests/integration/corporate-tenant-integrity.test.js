@@ -189,6 +189,23 @@ describe("corporate tenant integrity constraints", () => {
         'INSERT INTO "corporate_project_budgets" ("id","organizationId","projectId","fiscalYear","periodStart","periodEnd","currency","totalMinor","idempotencyKey","createdById","updatedAt") VALUES ($1,$2,$3,2027,NOW()-INTERVAL \'1 day\',NOW()+INTERVAL \'1 year\',\'USD\',50000,$4,$5,NOW())',
         [budgetId, ids.orgA, ids.projectA, randomUUID(), ids.userA],
       );
+      const revisionId = randomUUID();
+      await client.query(
+        'INSERT INTO "corporate_project_budget_revisions" ("id","budgetId","version","action","totalMinor","snapshot","reason","actorId","idempotencyKey") VALUES ($1,$2,1,\'CREATE\',50000,\'{"status":"DRAFT"}\'::jsonb,\'Initial\',$3,$4)',
+        [revisionId, budgetId, ids.userA, randomUUID()],
+      );
+      await client.query("SAVEPOINT project_revision_immutable_check");
+      try {
+        await client.query('UPDATE "corporate_project_budget_revisions" SET "reason"=\'tampered\' WHERE "id"=$1', [revisionId]);
+        throw new Error("Expected project budget revision immutability trigger to reject mutation");
+      } catch (error) {
+        if (error.message?.startsWith("Expected project budget revision")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/immutable/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT project_revision_immutable_check");
+        await client.query("RELEASE SAVEPOINT project_revision_immutable_check");
+      }
       const expenseId = randomUUID();
       await client.query(
         'INSERT INTO "Expense" ("id","organizationId","departmentId","projectId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,$5,\'Vendor\',\'Travel\',\'Project travel\',NOW(),\'USD\',1000,$6,NOW())',
