@@ -341,6 +341,17 @@ async function createCorporateNotification({ organizationId, recipientId, actorI
     select: { id: true, emailStatus: true },
   });
   if (notification.emailStatus !== "SENT") {
+    // The outbox is a durable dispatch record. It is intentionally idempotent so
+    // duplicate API retries cannot enqueue duplicate email work.
+    try {
+      await db.corporateNotificationOutbox.upsert({
+        where: { notificationId: notification.id },
+        update: {},
+        create: { notificationId: notification.id },
+      });
+    } catch {
+      // The legacy notification retry scan remains a recovery path if enqueueing fails.
+    }
     try { await deliverCorporateNotification(notification.id); }
     catch { /* Keep the in-app notification durable even when email delivery fails. */ }
   }
