@@ -95,7 +95,18 @@ Organization settings are organization-owned and separate from personal profile 
 | POST | `/api/v1/organizations/{organizationId}/settings` | Update organization profile and financial calendar settings | Owner / Admin; expectedVersion, reason, Idempotency-Key |
 | GET | `/api/v1/organizations/{organizationId}/settings/history` | Read immutable settings change snapshots | Active member |
 
-Integration credentials are deliberately not accepted or returned by this API. Provider connection lifecycle, secret-manager references, OAuth callbacks, and verified connection status require a dedicated integration adapter and are not represented as connected until that workflow exists.
+## Corporate integration registry API
+
+The integration registry records an organization's request to set up an external provider; it does not claim that a provider is authenticated or connected. All active members may read the bounded registry and a record's immutable event history. Only OWNER and ADMIN may request or cancel setup. Provider keys are normalized slugs and categories are allow-listed. Requests are idempotent and versioned; cancelled requests may be re-opened with a new idempotency key. PostgreSQL enforces active same-organization actors, organization/provider identity, valid lifecycle transitions, and immutable audit events.
+
+| Method | Path | Purpose | Access |
+|---|---|---|---|
+| GET | `/api/v1/organizations/{organizationId}/integrations` | List integration setup requests | Active member |
+| GET | `/api/v1/organizations/{organizationId}/integrations/{integrationId}` | Read a request and immutable history | Active member |
+| POST | `/api/v1/organizations/{organizationId}/integrations` | Request provider setup (providerKey, category, displayName, reason) | Owner / Admin; Idempotency-Key |
+| POST | `/api/v1/organizations/{organizationId}/integrations/{integrationId}/cancel` | Cancel a pending setup request | Owner / Admin; expectedVersion, reason, Idempotency-Key |
+
+Statuses distinguish `REQUESTED` and `CANCELLED` from `CONNECTED`, `DISCONNECTED`, and `ERROR`. The public API intentionally cannot mark a connection as connected. No API keys, OAuth tokens, bank credentials, or other secrets are accepted or returned; no secret reference is stored yet. OAuth authorization, provider callbacks, secret-manager integration, health checks, disconnect/revocation, and verified connection status require a provider adapter and remain release work. A record with status `REQUESTED` is a setup request only, not an active integration.
 
 ## Corporate budget API
 
@@ -176,13 +187,13 @@ A project can have one budget per fiscal year. Project budgets use integer minor
 2. **Financial core:** versioned corporate budget plans, fiscal periods, department allocations, lifecycle transitions, and immutable revision snapshots are implemented in progress; budget actuals and commitments are implemented; versioned expense-policy evaluation and immutable policy snapshots are implemented; advanced receipt lifecycle (replacement/deletion/retention and external object storage) and expense audit expansion remain.
 3. **Financial core expansion:** project and project-budget APIs, expense-to-project attribution, actual/commitment reconciliation, and database tenant-integrity guards are implemented; advanced multi-department project allocations, project-level approvals, and immutable expense audit expansion remain.
 4. **Approvals:** configurable approval policies, reviewer routing, versioned decisions, delegation and idempotency.
-5. **Operations:** vendors, notifications, and organization profile/financial-calendar settings are implemented; external integration lifecycle and activity feed remain.
+5. **Operations:** vendors, notifications, and organization profile/financial-calendar settings and the secret-free integration setup registry are implemented; provider OAuth/secret lifecycle, verified connection health, and activity feed remain.
 6. **Intelligence:** deterministic organization-scoped analytics, report snapshots, evidence-backed insights and approved agent tools.
 7. **Frontend integration:** typed contract parity, Clerk token provider, loading/empty/error states, authenticated E2E coverage and preview deployment.
 
 ## Release gates
 
-- Keep this API in preview until membership administration/invitations, comprehensive tenant-isolation tests, and authenticated Clerk end-to-end tests are complete.
+- Keep this API in preview until membership administration/invitations, comprehensive tenant-isolation tests, provider-specific integration adapters, and authenticated Clerk end-to-end tests are complete.
 - A schema migration must be additive, reviewed, tested against PostgreSQL, and accompanied by rollback/recovery notes.
 - Verify that one tenant cannot read, mutate, enumerate, or infer another tenant's resources.
 - Verify currency consistency, integer-minor-unit arithmetic, period boundaries, idempotent retries, optimistic concurrency, and audit immutability.
