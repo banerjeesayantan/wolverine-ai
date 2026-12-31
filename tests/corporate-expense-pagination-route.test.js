@@ -162,7 +162,7 @@ describe("corporate expense cursor pagination", () => {
     expect(await response.json()).toMatchObject({ error: { code: "AMOUNT_OUT_OF_RANGE" } });
   });
 
-  it("rejects overview expense amounts that would lose integer precision", async () => {
+  it("rejects recent overview expense amounts that would lose integer precision", async () => {
     mocks.findExpenses.mockResolvedValue([{
       ...expense("expense-large"),
       amountMinor: BigInt(Number.MAX_SAFE_INTEGER) + 1n,
