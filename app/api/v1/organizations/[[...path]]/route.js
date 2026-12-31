@@ -328,71 +328,76 @@ async function review(request, user, organizationId, expenseId, role) {
       if (assignment) await tx.corporateApprovalAssignment.update({ where: { id: assignment.id }, data: { status: "COMPLETED" } });
     }
     const expense = await tx.expense.findFirst({ where, include });
+
+    // Persist both the in-app notification and its email outbox record inside
+    // the same transaction as the expense decision and immutable event.
+    if (expense.employeeId !== user.id) {
+      await enqueueCorporateNotification(tx, {
+        organizationId,
+        recipientId: expense.employeeId,
+        actorId: user.id,
+        type: "expense_decision",
+        title: "Your expense has been updated",
+        body: `Your expense for ${expense.merchant} was ${event.decision.replaceAll("_", " ")}.`,
+        resourceType: "expense",
+        resourceId: expense.id,
+        dedupeKey: `decision:${event.id}`,
+      });
+    }
+    if (expense.status === "in_review") {
+      const nextStage = expense.approvalSteps.find((step) => step.status === "PENDING");
+      if (nextStage) {
+        const previouslyApprovedBy = expense.approvalSteps
+          .filter((step) => step.status === "APPROVED" && step.decidedById)
+          .map((step) => step.decidedById);
+        const eligibleRoles = nextStage.requiredRole === "APPROVER"
+          ? ["APPROVER", "FINANCE_MANAGER", "OWNER", "ADMIN"]
+          : ["FINANCE_MANAGER", "OWNER", "ADMIN"];
+        const recipients = await tx.organizationMember.findMany({
+          where: {
+            organizationId,
+            status: "ACTIVE",
+            role: { in: eligibleRoles },
+            userId: { notIn: [expense.employeeId, ...previouslyApprovedBy] },
+          },
+          select: { userId: true },
+          take: 100,
+        });
+        await Promise.all(recipients.map((recipient) => enqueueCorporateNotification(tx, {
+          organizationId,
+          recipientId: recipient.userId,
+          actorId: user.id,
+          type: "approval_stage_ready",
+          title: "Expense approval stage ready",
+          body: `Expense ${expense.merchant} is awaiting ${nextStage.label} review.`,
+          resourceType: "expense",
+          resourceId: expense.id,
+          dedupeKey: `approval-stage:${expense.id}:${nextStage.sequence}:${recipient.userId}`,
+        })));
+      }
+    }
     return { expense, event };
   });
 }
 
 
-async function createCorporateNotification({ organizationId, recipientId, actorId, type, title, body, resourceType, resourceId, dedupeKey }) {
-  const notification = await db.corporateNotification.upsert({
+async function enqueueCorporateNotification(tx, {
+  organizationId, recipientId, actorId, type, title, body, resourceType, resourceId, dedupeKey,
+}) {
+  const notification = await tx.corporateNotification.upsert({
     where: { organizationId_recipientId_dedupeKey: { organizationId, recipientId, dedupeKey } },
     update: {},
     create: { organizationId, recipientId, actorId, type, title, body, resourceType, resourceId, dedupeKey },
     select: { id: true, emailStatus: true },
   });
   if (notification.emailStatus !== "SENT") {
-    // The outbox is a durable dispatch record. It is intentionally idempotent so
-    // duplicate API retries cannot enqueue duplicate email work.
-    try {
-      await db.corporateNotificationOutbox.upsert({
-        where: { notificationId: notification.id },
-        update: {},
-        create: { notificationId: notification.id },
-      });
-    } catch {
-      // The legacy notification retry scan remains a recovery path if enqueueing fails.
-    }
-    try { await deliverCorporateNotification(notification.id); }
-    catch { /* Keep the in-app notification durable even when email delivery fails. */ }
+    await tx.corporateNotificationOutbox.upsert({
+      where: { notificationId: notification.id },
+      update: {},
+      create: { notificationId: notification.id },
+    });
   }
   return notification;
-}
-
-async function notifyNextApprovalStage({ organizationId, expense, actorId }) {
-  if (expense.status !== "in_review") return;
-  const nextStage = expense.approvalSteps?.find((step) => step.status === "PENDING");
-  if (!nextStage) return;
-  const previouslyApprovedBy = (expense.approvalSteps || [])
-    .filter((step) => step.status === "APPROVED" && step.decidedById)
-    .map((step) => step.decidedById);
-  const eligibleRoles = nextStage.requiredRole === "APPROVER"
-    ? ["APPROVER", "FINANCE_MANAGER", "OWNER", "ADMIN"]
-    : ["FINANCE_MANAGER", "OWNER", "ADMIN"];
-  // This runs after the approval transaction commits. Notification fan-out is best-effort:
-  // a delivery/database hiccup must never make a committed approval look unsuccessful.
-  try {
-    const recipients = await db.organizationMember.findMany({
-      where: {
-        organizationId, status: "ACTIVE", role: { in: eligibleRoles },
-        userId: { notIn: [expense.employeeId, ...previouslyApprovedBy] },
-      },
-      select: { userId: true },
-      take: 100,
-    });
-    await Promise.all(recipients.map((recipient) => createCorporateNotification({
-      organizationId,
-      recipientId: recipient.userId,
-      actorId,
-      type: "approval_stage_ready",
-      title: "Expense approval stage ready",
-      body: `Expense ${expense.merchant} is awaiting ${nextStage.label} review.`,
-      resourceType: "expense",
-      resourceId: expense.id,
-      dedupeKey: `approval-stage:${expense.id}:${nextStage.sequence}:${recipient.userId}`,
-    })));
-  } catch {
-    // A transactional notification outbox will provide durable retry for fan-out failures.
-  }
 }
 
 async function route(request, path) {
@@ -1611,48 +1616,31 @@ async function route(request, path) {
       const active = await tx.corporateApprovalAssignment.findFirst({ where: { expenseId: id, organizationId, status: "ACTIVE" } });
       if (isDelegation && (!active || active.reviewerId !== user.id)) throw new ApiError(409, "ASSIGNMENT_CHANGED", "The active reviewer changed. Refresh before delegating.");
       if (active) await tx.corporateApprovalAssignment.update({ where: { id: active.id }, data: { status: "REPLACED" } });
-      return tx.corporateApprovalAssignment.create({ data: {
+      const created = await tx.corporateApprovalAssignment.create({ data: {
         organizationId, expenseId: id, reviewerId: reviewer.userId, assignedById: user.id,
         delegatedFromId: isDelegation ? user.id : null, reason: data.reason, idempotencyKey,
       }, include: { reviewer: { select: { id: true, name: true, email: true } } } });
+      if (created.status === "ACTIVE" && created.reviewerId !== user.id) {
+        await enqueueCorporateNotification(tx, {
+          organizationId, recipientId: created.reviewerId, actorId: user.id,
+          type: isDelegation ? "approval_delegated" : "approval_assigned",
+          title: isDelegation ? "Approval delegated to you" : "Approval assigned to you",
+          body: `You have been assigned to review an expense (${id}). Reason: ${data.reason}`,
+          resourceType: "expense", resourceId: id, dedupeKey: `assignment:${created.id}`,
+        });
+      }
+      return created;
     });
-    if (assignment.status === "ACTIVE" && assignment.reviewerId !== user.id) {
-      await createCorporateNotification({
-        organizationId, recipientId: assignment.reviewerId, actorId: user.id,
-        type: isDelegation ? "approval_delegated" : "approval_assigned",
-        title: isDelegation ? "Approval delegated to you" : "Approval assigned to you",
-        body: `You have been assigned to review an expense (${id}). Reason: ${data.reason}`,
-        resourceType: "expense", resourceId: id, dedupeKey: `assignment:${assignment.id}`,
-      });
-    }
     return { data: { id: assignment.id, expenseId: assignment.expenseId, reviewer: { userId: assignment.reviewerId, name: assignment.reviewer?.name || assignment.reviewer?.email || null }, status: assignment.status, delegatedFromId: assignment.delegatedFromId, reason: assignment.reason, createdAt: assignment.createdAt } };
   }
   if (write && resource === "expenses" && action === "review") {
     if (!canDecideExpenses(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot decide expenses.");
     const { expense, event } = await review(request, user, organizationId, id, role);
-    await notifyNextApprovalStage({ organizationId, expense, actorId: user.id });
-    if (expense.employeeId !== user.id) {
-      await createCorporateNotification({
-        organizationId, recipientId: expense.employeeId, actorId: user.id,
-        type: "expense_decision", title: "Your expense has been updated",
-        body: `Your expense for ${expense.merchant} was ${event.decision.replaceAll("_", " ")}.`,
-        resourceType: "expense", resourceId: expense.id, dedupeKey: `decision:${event.id}`,
-      });
-    }
     return { data: expenseDto(expense), auditEventId: event.id, decidedAt: event.createdAt };
   }
   if (write && resource === "approvals" && action === "decision") {
     if (!canDecideExpenses(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot decide approvals.");
     const { expense, event } = await review(request, user, organizationId, id, role);
-    await notifyNextApprovalStage({ organizationId, expense, actorId: user.id });
-    if (expense.employeeId !== user.id) {
-      await createCorporateNotification({
-        organizationId, recipientId: expense.employeeId, actorId: user.id,
-        type: "expense_decision", title: "Your expense has been updated",
-        body: `Your expense for ${expense.merchant} was ${event.decision.replaceAll("_", " ")}.`,
-        resourceType: "expense", resourceId: expense.id, dedupeKey: `decision:${event.id}`,
-      });
-    }
     return { data: approvalDto(expense), auditEventId: event.id, decidedAt: event.createdAt };
   }
   if (write) throw new ApiError(404, "NOT_FOUND", "Unknown endpoint.");
