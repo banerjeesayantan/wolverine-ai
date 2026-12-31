@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   updateExpense: vi.fn(),
   createEvent: vi.fn(),
   upsertNotification: vi.fn(),
+  upsertOutbox: vi.fn(),
   transaction: vi.fn(),
 }));
 
@@ -24,6 +25,7 @@ vi.mock("@/lib/prisma", () => ({
     corporateApprovalAssignment: { findFirst: mocks.findAssignment },
     corporateExpenseApprovalStep: { findFirst: mocks.findStep },
     corporateNotification: { upsert: mocks.upsertNotification },
+    corporateNotificationOutbox: { upsert: mocks.upsertOutbox },
     $transaction: mocks.transaction,
   },
 }));
@@ -85,12 +87,16 @@ describe("corporate multi-stage approval decisions", () => {
       ],
     };
     mocks.findExpense.mockResolvedValue(expense);
-    mocks.upsertNotification.mockResolvedValue({ id: "notification-1", emailStatus: "SENT" });
+    mocks.upsertNotification.mockResolvedValue({ id: "notification-1", emailStatus: "PENDING" });
+    mocks.upsertOutbox.mockResolvedValue({ id: "outbox-1" });
     mocks.transaction.mockImplementation(async (callback) => callback({
       expense: { findFirst: mocks.findExpense, updateMany: mocks.updateExpense },
       expenseEvent: { findUnique: mocks.findEvent, create: mocks.createEvent },
       corporateApprovalAssignment: { findFirst: mocks.findAssignment },
       corporateExpenseApprovalStep: { findFirst: mocks.findStep, update: mocks.updateStep },
+      corporateNotification: { upsert: mocks.upsertNotification },
+      corporateNotificationOutbox: { upsert: mocks.upsertOutbox },
+      organizationMember: { findMany: mocks.findStageMembers },
     }));
   });
 
