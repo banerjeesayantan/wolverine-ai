@@ -451,7 +451,7 @@ async function route(request, path) {
           budgetPlanId: id, version: nextVersion, totalMinor: current.totalMinor,
           allocations,
           snapshot: { name: current.name, fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: Number(current.totalMinor), allocations },
-          reason: body.reason, actorId: user.id, idempotencyKey,
+          action: "ACTIVATE", reason: body.reason, actorId: user.id, idempotencyKey,
         },
       });
       return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
