@@ -427,9 +427,11 @@ async function route(request, path) {
       if (!current) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
       if (current.revisions.length) {
         const prior = current.revisions[0];
-        const expectedSnapshot = { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, status: current.status, allocations };
+        const expectedSnapshot = { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, allocations };
+        const priorSnapshot = { ...prior.snapshot };
+        delete priorSnapshot.status;
         const same = prior.action === "REVISE" && prior.reason === data.reason && prior.version === data.expectedVersion + 1 &&
-          JSON.stringify(stableJson(prior.snapshot)) === JSON.stringify(stableJson(expectedSnapshot));
+          JSON.stringify(stableJson(priorSnapshot)) === JSON.stringify(stableJson(expectedSnapshot));
         if (!same) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different budget revision.");
         return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
       }
@@ -477,6 +479,17 @@ async function route(request, path) {
         return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
       }
       if (current.status !== "DRAFT") throw new ApiError(409, "INVALID_BUDGET_STATE", "Only draft budgets can be activated.");
+      const overlappingActivePlan = await tx.budgetPlan.findFirst({
+        where: {
+          organizationId, id: { not: id }, status: "ACTIVE",
+          periodStart: { lte: current.periodEnd },
+          periodEnd: { gte: current.periodStart },
+        },
+        select: { id: true, name: true },
+      });
+      if (overlappingActivePlan) {
+        throw new ApiError(409, "ACTIVE_BUDGET_PERIOD_OVERLAP", "Another active budget already covers part of this period. Close or revise it before activating this plan.");
+      }
       const nextVersion = current.version + 1;
       const updated = await tx.budgetPlan.updateMany({
         where: { id, organizationId, version: body.expectedVersion, status: "DRAFT" },
