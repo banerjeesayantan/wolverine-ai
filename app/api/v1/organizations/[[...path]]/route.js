@@ -11,7 +11,7 @@ import { evaluateExpensePolicy } from "@/lib/corporate/expense-policy";
 import { summarizeProjectBudgetUsage } from "@/lib/corporate/project-budgets";
 import { validateReceiptUpload } from "@/lib/security/file-validation";
 import { isVendorStatusTransitionAllowed } from "@/lib/corporate/vendors";
-import { addCorporateReportAmount, classifyCorporateExpenseStatus, createCorporateReportTotals } from "@/lib/corporate/reports";
+import { addCorporateReportAmount, createCorporateReportTotals } from "@/lib/corporate/reports";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
