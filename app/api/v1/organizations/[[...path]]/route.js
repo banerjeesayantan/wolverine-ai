@@ -117,8 +117,9 @@ async function route(request, path) {
   const [organizationId, resource, id, action] = path;
 
   // Invitation acceptance is authenticated and email-bound; the raw token is never stored.
-  if (organizationId === "invitations" && resource === "accept" && id && write) {
-    const tokenHash = createHash("sha256").update(id).digest("hex");
+  if (organizationId === "invitations" && resource === "accept" && !id && write) {
+    const { token } = z.object({ token: z.string().min(40).max(64) }).parse(await request.json());
+    const tokenHash = createHash("sha256").update(token).digest("hex");
     const now = new Date();
     const accepted = await db.$transaction(async (tx) => {
       const invitation = await tx.organizationInvitation.findUnique({
@@ -217,6 +218,11 @@ async function route(request, path) {
       });
       if (existingMembership?.status === "ACTIVE") throw new ApiError(409, "ALREADY_A_MEMBER", "This person is already an active organization member.");
     }
+    const pendingInvitation = await db.organizationInvitation.findFirst({
+      where: { organizationId, email, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
+    });
+    if (pendingInvitation) throw new ApiError(409, "INVITATION_ALREADY_PENDING", "An active invitation already exists for this email address.");
+
     const frontendOrigin = process.env.FRONTEND_ORIGIN;
     if (!frontendOrigin && process.env.NODE_ENV === "production") {
       throw new ApiError(503, "INVITATION_DELIVERY_UNAVAILABLE", "The corporate frontend origin is not configured.");
