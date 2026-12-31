@@ -1,0 +1,91 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  findMembership: vi.fn(),
+  groupBy: vi.fn(),
+  requireApiUser: vi.fn(),
+  enforceRateLimit: vi.fn(),
+}));
+
+vi.mock("@/lib/prisma", () => ({
+  db: {
+    organizationMember: { findFirst: mocks.findMembership },
+    expense: { groupBy: mocks.groupBy },
+  },
+}));
+vi.mock("@/lib/auth/require-api-user", () => ({
+  requireApiUser: mocks.requireApiUser,
+}));
+vi.mock("@/lib/security/rate-limit", () => ({
+  enforceRateLimit: mocks.enforceRateLimit,
+}));
+vi.mock("@/lib/email/send-email", () => ({
+  sendEmail: vi.fn(),
+}));
+
+import { GET } from "@/app/api/v1/organizations/[[...path]]/route";
+
+const organizationId = "org-report-test";
+const user = { id: "user-report-test", email: "finance@example.test" };
+const context = { params: Promise.resolve({ path: [organizationId, "reports", "overview"] }) };
+const request = (period = "from=2026-01-01&to=2026-01-31") =>
+  new Request(`http://localhost/api/v1/organizations/${organizationId}/reports/overview?${period}`);
+
+describe("corporate reporting route authorization and period validation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.requireApiUser.mockResolvedValue({ user, clerkUserId: "clerk-report-test" });
+    mocks.findMembership.mockResolvedValue({
+      role: "FINANCE_MANAGER",
+      organization: { id: organizationId, currency: "USD", timezone: "UTC" },
+    });
+    mocks.groupBy.mockResolvedValue([]);
+  });
+
+  it("rejects a user without active membership before querying report data", async () => {
+    mocks.findMembership.mockResolvedValue(null);
+    const response = await GET(request(), context);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
+    expect(mocks.groupBy).not.toHaveBeenCalled();
+  });
+
+  it("rejects impossible calendar dates rather than normalizing them", async () => {
+    const response = await GET(request("from=2026-02-30&to=2026-03-01"), context);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: "INVALID_REPORT_PERIOD" } });
+    expect(mocks.groupBy).not.toHaveBeenCalled();
+  });
+
+  it("rejects periods longer than the documented maximum", async () => {
+    const response = await GET(request("from=2024-01-01&to=2026-01-02"), context);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: "REPORT_PERIOD_TOO_LARGE" } });
+    expect(mocks.groupBy).not.toHaveBeenCalled();
+  });
+
+  it("scopes aggregate queries to the authorized organization and base currency", async () => {
+    mocks.groupBy.mockResolvedValue([
+      { status: "approved", _sum: { amountMinor: 12345n }, _count: { _all: 1 } },
+      { status: "pending", _sum: { amountMinor: 500n }, _count: { _all: 1 } },
+    ]);
+    const response = await GET(request(), context);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.data.organizationId).toBe(organizationId);
+    expect(body.data.currency).toBe("USD");
+    expect(body.data.totals.actual.amountMinor).toBe(12345);
+    expect(body.data.totals.committed.amountMinor).toBe(500);
+    expect(mocks.groupBy).toHaveBeenCalledWith(expect.objectContaining({
+      by: ["status"],
+      where: expect.objectContaining({
+        organizationId,
+        currency: "USD",
+        expenseDate: {
+          gte: new Date("2026-01-01T00:00:00.000Z"),
+          lt: new Date("2026-02-01T00:00:00.000Z"),
+        },
+      }),
+    }));
+  });
+});
