@@ -127,19 +127,19 @@ Each plan records its organization, fiscal year, period, currency, total, lifecy
 
 | Frontend surface | Required backend domain | Current status |
 |---|---|---|
-| Overview | Organization, currency, budgets, departments, expenses, period aggregates | Partial: summary and department allocation endpoint exists |
-| Budgets | Budget plans, periods, allocations, revisions, actuals | Partial: versioned plans, department allocations, lifecycle, and immutable revision snapshots implemented; budget actuals/commitments and integration coverage remain |
-| Expenses | Expense, receipt metadata/storage, employee, department, policy evaluation, audit | Partial: expense records and decisions exist; receipt upload/download and policy evaluation now exist; advanced audit expansion does not |
+| Overview | Organization, currency, budgets, departments, expenses, period aggregates | Partial: organization summary and department allocation endpoints exist; full overview composition and authenticated journey coverage remain |
+| Budgets | Budget plans, periods, allocations, revisions, actuals | Implemented: versioned plans, department allocations, lifecycle, immutable revisions, and live actual/commitment calculations; comprehensive authenticated route coverage remains |
+| Expenses | Expense, receipt metadata/storage, employee, department, policy evaluation, audit | Partial: expense records, decisions, receipt upload/download, and immutable policy evaluation snapshots exist; advanced expense audit and receipt lifecycle/object storage remain |
 | Approvals | Approval request, policy/routing, reviewer assignment, delegation, decision history | Partial: expense queue, single-reviewer assignment/delegation, and immutable assignment history exist; multi-step threshold policies and automatic routing remain |
-| Notifications | Notification preferences, delivery state, read state, event source | Not implemented |
-| AI Personal Assistant | Organization-scoped tools, evidence snapshots, agent runs, approvals | Existing personal-finance agent runtime is not yet exposed as a corporate tenant API |
-| Reports & Analytics | Organization-scoped period aggregates and spend breakdowns | Implemented read-only reports for overview, department, project, vendor, and category spend; durable snapshots and exports remain future work |
-| Financial Insights | Evidence-backed insight records and provenance | Personal-finance insights exist; corporate organization-scoped insight API is not implemented |
-| Departments | Department, cost center, manager, allocation, status | Partial: name and budget only |
-| Team & Access | Organization members, invitations, roles, permission checks | Partial: membership persistence and role checks exist; invitation and member-management endpoints are implemented; authenticated end-to-end tests remain pending |
-| Project Budgets | Project registry, department linkage, fiscal-year budgets, revisions, actuals and commitments | Partially implemented; multi-department allocations and project-level approvals remain |
-| Vendor Management | Vendor registry, payment terms, contact metadata, manual risk level, lifecycle status, expense attribution, audit history | Partially implemented; invoices, payment execution, compliance workflows, and vendor merge/deletion remain |
-| Settings | Organization profile, fiscal calendar, currency, policies, integrations | Not implemented |
+| Notifications | Notification preferences, delivery state, read state, event source | Partial: organization-scoped inbox, unread/read operations, event notifications, and tracked Resend delivery/retry exist; preferences and background queue/scheduled retries remain |
+| AI Personal Assistant | Organization-scoped tools, evidence snapshots, agent runs, approvals | Not implemented: the personal-finance agent runtime is not exposed as a corporate tenant API |
+| Reports & Analytics | Organization-scoped period aggregates and spend breakdowns | Partial: read-only overview, department, project, vendor, and category reports exist; durable snapshots, report definitions, and exports remain future work |
+| Financial Insights | Evidence-backed insight records and provenance | Not implemented: no corporate organization-scoped insight API exists |
+| Departments | Department, cost center, manager, allocation, status | Partial: organization-scoped department records and budget allocations exist; richer cost-center, manager, and lifecycle workflows remain |
+| Team & Access | Organization members, invitations, roles, permission checks | Implemented core API: membership persistence, role checks, invitations, and member-management endpoints exist; authenticated end-to-end coverage remains a release gate |
+| Project Budgets | Project registry, department linkage, fiscal-year budgets, revisions, actuals and commitments | Partial: project registry, single-department linkage, fiscal-year budgets, revisions, and live actual/commitment calculations exist; multi-department allocations and project-level approvals remain |
+| Vendor Management | Vendor registry, payment terms, contact metadata, manual risk level, lifecycle status, expense attribution, audit history | Partial: vendor registry, profile/status lifecycle, immutable events, and expense attribution exist; invoices, payment execution, compliance workflows, and vendor merge/deletion remain |
+| Settings | Organization profile, fiscal calendar, currency, policies, integrations | Partial: organization profile, base currency, timezone, fiscal-year settings, audit history, expense policies, and a secret-free integration request registry exist; provider OAuth/secret lifecycle and broader settings surfaces remain |
 
 ## Target domain model
 
