@@ -463,6 +463,18 @@ async function route(request, path) {
       if (current.version !== input.expectedVersion) {
         throw new ApiError(409, "VERSION_CONFLICT", "Organization settings changed. Refresh before saving.");
       }
+      if (current.currency !== input.currency) {
+        const [expenseCount, budgetCount, projectBudgetCount, allocatedDepartmentCount, policyCount] = await Promise.all([
+          tx.expense.count({ where: { organizationId } }),
+          tx.budgetPlan.count({ where: { organizationId } }),
+          tx.corporateProjectBudget.count({ where: { organizationId } }),
+          tx.department.count({ where: { organizationId, budgetMinor: { not: 0n } } }),
+          tx.corporateExpensePolicy.count({ where: { organizationId } }),
+        ]);
+        if (expenseCount || budgetCount || projectBudgetCount || allocatedDepartmentCount || policyCount) {
+          throw new ApiError(409, "CURRENCY_CHANGE_REQUIRES_MIGRATION", "Organization currency cannot change after financial records or non-zero allocations exist. Use a reviewed financial migration instead.");
+        }
+      }
       const changed = await tx.organization.updateMany({
         where: { id: organizationId, version: input.expectedVersion },
         data: {
@@ -1384,8 +1396,12 @@ async function route(request, path) {
   if (resource === "overview") {
     const now = new Date();
     const fiscalStartMonth = Math.min(12, Math.max(1, Number(organization.fiscalYearStartMonth) || 1));
-    const currentYear = now.getUTCFullYear();
-    const fiscalStartYear = now.getUTCMonth() + 1 >= fiscalStartMonth ? currentYear : currentYear - 1;
+    const localParts = new Intl.DateTimeFormat("en-US", {
+      timeZone: organization.timezone || "UTC", year: "numeric", month: "numeric",
+    }).formatToParts(now);
+    const localYear = Number(localParts.find((part) => part.type === "year")?.value);
+    const localMonth = Number(localParts.find((part) => part.type === "month")?.value);
+    const fiscalStartYear = localMonth >= fiscalStartMonth ? localYear : localYear - 1;
     const periodStart = new Date(Date.UTC(fiscalStartYear, fiscalStartMonth - 1, 1));
     const periodEnd = new Date(Date.UTC(fiscalStartYear + 1, fiscalStartMonth - 1, 1) - 1);
     const periodLabel = fiscalStartMonth === 1 ? String(fiscalStartYear) : `${fiscalStartYear}/${fiscalStartYear + 1}`;
