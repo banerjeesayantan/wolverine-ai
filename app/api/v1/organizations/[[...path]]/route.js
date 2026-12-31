@@ -121,8 +121,8 @@ async function route(request, path) {
     const data = departmentInput.parse(await request.json());
     const saved = await db.department.upsert({
       where: { organizationId_name: { organizationId, name: data.name } },
-      update: { budgetMinor: data.budgetMinor },
-      create: { ...data, organizationId },
+      update: { budgetMinor: BigInt(data.budgetMinor) },
+      create: { ...data, budgetMinor: BigInt(data.budgetMinor), organizationId },
     });
     return { data: { ...saved, budgetMinor: Number(saved.budgetMinor) } };
   }
@@ -133,11 +133,24 @@ async function route(request, path) {
     if (!(await db.department.findFirst({ where: { id: data.departmentId, organizationId } }))) {
       throw new ApiError(404, "NOT_FOUND", "Department not found.");
     }
+    const amountMinor = BigInt(data.amountMinor);
     const saved = await db.expense.upsert({
       where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
       update: {},
-      create: { ...data, organizationId, idempotencyKey, currency, employeeId: user.id },
+      create: { ...data, amountMinor, organizationId, idempotencyKey, currency, employeeId: user.id },
     });
+    const sameRequest =
+      saved.employeeId === user.id &&
+      saved.departmentId === data.departmentId &&
+      saved.merchant === data.merchant &&
+      saved.category === data.category &&
+      saved.businessPurpose === data.businessPurpose &&
+      saved.expenseDate.getTime() === data.expenseDate.getTime() &&
+      saved.amountMinor === amountMinor &&
+      saved.currency === currency;
+    if (!sameRequest) {
+      throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different expense.");
+    }
     return { data: expenseDto(saved) };
   }
   if (write && resource === "expenses" && action === "review") {
