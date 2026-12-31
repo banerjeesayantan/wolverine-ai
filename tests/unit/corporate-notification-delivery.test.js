@@ -11,7 +11,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/prisma", () => ({
-  db: { $transaction: mocks.transaction },
+  db: {
+    $transaction: mocks.transaction,
+    corporateNotification: { update: mocks.notificationUpdate },
+    corporateNotificationDelivery: { update: mocks.deliveryUpdate },
+  },
 }));
 vi.mock("@/lib/email/send-email", () => ({
   sendEmail: mocks.sendEmail,
