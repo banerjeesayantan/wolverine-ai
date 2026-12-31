@@ -237,7 +237,7 @@ async function loadBudgetUsage(plan) {
 }
 
 function expenseDto(e) {
-  const { idempotencyKey, department, employee, events, approvalAssignments, vendor, ...rest } = e;
+  const { idempotencyKey, department, employee, events, approvalAssignments, approvalSteps, vendor, ...rest } = e;
   return {
     ...rest,
     employeeId: e.employeeId,
@@ -256,6 +256,7 @@ function approvalDto(e) {
     departmentId: e.departmentId, departmentName: e.department.name,
     vendor: e.vendor ? { id: e.vendor.id, code: e.vendor.code, name: e.vendor.name, status: e.vendor.status } : null,
     assignedReviewer: (() => { const active = e.approvalAssignments?.find((a) => a.status === "ACTIVE"); return active ? { userId: active.reviewerId, name: active.reviewer?.name || active.reviewer?.email || "Workspace reviewer", assignedAt: active.createdAt } : null; })(),
+    approvalStages: (approvalSteps || []).map((step) => ({ sequence: step.sequence, label: step.label, requiredRole: step.requiredRole, status: step.status, decision: step.decision, reason: step.reason, decidedById: step.decidedById, decidedAt: step.decidedAt })),
     amount: { amountMinor: minorDto(e.amountMinor), currency: e.currency },
     businessPurpose: e.businessPurpose, submittedAt: e.createdAt,
     status: e.status === "flagged" ? "changes_requested" : e.status === "in_review" ? "pending" : e.status,
@@ -1472,7 +1473,10 @@ async function route(request, path) {
       if (vendor.status !== "ACTIVE") throw new ApiError(409, "VENDOR_NOT_ACTIVE", "Only active vendors can be assigned to new expenses.");
     }
     const amountMinor = BigInt(data.amountMinor);
-    const policy = await db.corporateExpensePolicy.findUnique({ where: { organizationId } });
+    const [policy, approvalPolicy] = await Promise.all([
+      db.corporateExpensePolicy.findUnique({ where: { organizationId } }),
+      db.corporateApprovalPolicy.findUnique({ where: { organizationId }, include: { stages: { orderBy: { sequence: "asc" } } } }),
+    ]);
     const policyFlags = evaluateExpensePolicy({ amountMinor, category: data.category }, policy);
     const saved = await db.expense.upsert({
       where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
@@ -1494,7 +1498,19 @@ async function route(request, path) {
     if (!sameRequest) {
       throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different expense.");
     }
-    return { data: expenseDto(saved) };
+    if (approvalPolicy?.stages?.length) {
+      await db.corporateExpenseApprovalStep.createMany({
+        data: approvalPolicy.stages.map((stage) => ({
+          organizationId, expenseId: saved.id, sequence: stage.sequence,
+          requiredRole: stage.requiredRole, label: stage.label,
+        })),
+        skipDuplicates: true,
+      });
+    }
+    const withApprovalStages = approvalPolicy?.stages?.length
+      ? await db.expense.findFirst({ where: { id: saved.id, organizationId }, include: { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } }, approvalSteps: { orderBy: { sequence: "asc" } } } })
+      : saved;
+    return { data: expenseDto(withApprovalStages) };
   }
   if (write && resource === "approvals" && id && (action === "assign" || action === "delegate")) {
     const data = assignmentInput.parse(await request.json());
@@ -1610,13 +1626,13 @@ async function route(request, path) {
     const expenseQuery = isExpenseList
       ? db.expense.findMany({
           where: listWhere,
-          include: { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, receipt: { select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } } },
+          include: { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, receipt: { select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } }, approvalSteps: { orderBy: { sequence: "asc" } } },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: limit + 1,
           ...(cursorRecord ? { cursor: { id: cursorRecord.id }, skip: 1 } : {}),
         })
       : resource === "overview"
-        ? db.expense.findMany({ where, include: { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, receipt: { select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } } }, orderBy: { createdAt: "desc" } })
+        ? db.expense.findMany({ where, include: { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, receipt: { select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } }, approvalSteps: { orderBy: { sequence: "asc" } } }, orderBy: { createdAt: "desc" } })
         : Promise.resolve([]);
     const summaryQuery = isExpenseList
       ? db.expense.groupBy({ by: ["status"], where: listWhere, _sum: { amountMinor: true }, _count: { id: true } })
