@@ -674,9 +674,11 @@ async function route(request, path) {
         defaultCurrency: data.defaultCurrency, riskLevel: data.riskLevel,
       };
       if (prior) {
-        if (prior.action !== "UPDATE" || prior.reason !== data.reason || JSON.stringify(stableJson(prior.snapshot)) !== JSON.stringify(stableJson({ ...corporateVendorDto(current), ...nextProfile, version: data.expectedVersion + 1, updatedById: user.id }))) {
-          throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was used for a different vendor update.");
-        }
+        const snapshot = prior.snapshot || {};
+        const samePayload = prior.action === "UPDATE" && prior.reason === data.reason &&
+          snapshot.version === data.expectedVersion + 1 && snapshot.updatedById === user.id &&
+          Object.entries(nextProfile).every(([field, value]) => snapshot[field] === value);
+        if (!samePayload) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was used for a different vendor update.");
         return current;
       }
       if (current.version !== data.expectedVersion) throw new ApiError(409, "VERSION_CONFLICT", "Vendor changed. Refresh before updating.");
