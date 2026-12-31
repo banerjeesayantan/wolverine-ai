@@ -50,6 +50,7 @@ All endpoints below require an authenticated Wolverine user. Organization-scoped
 | POST | `/api/v1/organizations/:organizationId/members/:memberId/role` | Change a member role; only the owner can grant Admin | Owner / Admin |
 | POST | `/api/v1/organizations/:organizationId/members/:memberId/suspend` | Suspend member access; owner and self-suspension are blocked | Owner / Admin |\n| POST | `/api/v1/organizations/:organizationId/members/:memberId/reactivate` | Restore a suspended member to active access | Owner / Admin |
 | POST | `/api/v1/organizations/:organizationId/members/:memberId/remove` | Remove organization access while retaining the membership row and financial/audit references | Owner / Admin; owner removal requires ownership transfer; active approvals/projects must be reassigned; reason required |
+| POST | `/api/v1/organizations/:organizationId/members/:memberId/transfer-ownership` | Transfer organization ownership to an active member; demote the previous owner to Admin atomically | Current Owner only; reason required |
 
 
 
@@ -259,4 +260,4 @@ Report endpoints are live ledger aggregations, not persisted report snapshots. T
 
 ### Member removal and retention
 
-Member removal is a soft lifecycle transition to `REMOVED`; it never deletes the user or membership row. This preserves expense submitter references, immutable audit history, project/budget attribution, and other financial records. The operation requires a reason and writes `MEMBER_REMOVED` in the same transaction as the conditional status update. Self-removal and owner removal are blocked; only the owner may remove an administrator. Active approval assignments and active/planned/on-hold project ownership must be reassigned before removal. Repeated removal returns a conflict. Ownership transfer remains a separate explicit operation; no implicit owner promotion or deletion is performed.
+Member removal is a soft lifecycle transition to `REMOVED`; it never deletes the user or membership row. This preserves expense submitter references, immutable audit history, project/budget attribution, and other financial records. The operation requires a reason and writes `MEMBER_REMOVED` in the same transaction as the conditional status update. Self-removal and owner removal are blocked; only the owner may remove an administrator. Active approval assignments and active/planned/on-hold project ownership must be reassigned before removal. Repeated removal returns a conflict. Ownership transfer is a separate explicit transaction: the selected active member becomes OWNER, the previous owner becomes ADMIN, and the organization owner pointer changes atomically with an immutable `OWNER_TRANSFERRED` event. No implicit owner promotion or deletion is performed.
