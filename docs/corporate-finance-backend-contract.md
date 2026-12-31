@@ -16,7 +16,7 @@ The corporate API must never fabricate a value to fill a frontend card. Missing 
 - Requests use a Clerk session JWT in `Authorization: Bearer <token>`.
 - The API verifies the token server-side and resolves the internal Wolverine user.
 - Every organization resource lookup is scoped by the organization ID and an authorization check before reading or writing data.
-- Current implementation supports a single owner-scoped workspace per user. It does **not** yet provide organization membership, invitations, role-based permissions, or multiple organizations per user.
+- Organization access is represented by active `OrganizationMember` records with explicit roles. Existing workspace owners are backfilled as `OWNER`; the owner remains the initial workspace creator. A user can belong to additional organizations through membership records. Membership invitation/acceptance endpoints and the administrative member-management API are not implemented yet.
 - Do not expose organization IDs as proof of access. Every request must re-check authorization.
 - The same-origin Clerk session fallback is retained for the original Wolverine app; the separate frontend must send a bearer token.
 
@@ -58,7 +58,7 @@ The corporate API must never fabricate a value to fill a frontend card. Missing 
 | Reports & Analytics | Versioned report definitions, period snapshots, exports, currency-safe aggregates | Not implemented as a corporate API |
 | Financial Insights | Evidence-backed insight records and provenance | Personal-finance insights exist; corporate organization-scoped insight API is not implemented |
 | Departments | Department, cost center, manager, allocation, status | Partial: name and budget only |
-| Team & Access | Organization members, invitations, roles, permission checks | Not implemented |
+| Team & Access | Organization members, invitations, roles, permission checks | Partial: membership persistence and role checks exist; invitation and member-management endpoints remain pending |
 | Project Budgets | Projects, project allocations, commitments, actuals | Not implemented |
 | Vendor Management | Vendors, payment terms, categories, risk/compliance metadata | Not implemented |
 | Settings | Organization profile, fiscal calendar, currency, policies, integrations | Not implemented |
@@ -86,7 +86,7 @@ Do not add speculative columns to the legacy personal-finance tables to represen
 
 ## Required implementation order
 
-1. **Tenant foundation:** organization currency/fiscal calendar, membership model, role matrix, authorization helper, tenant-isolation tests.
+1. **Tenant foundation:** organization currency/fiscal calendar, membership persistence, role matrix and server-side role checks. Invitation lifecycle, member administration, and comprehensive cross-tenant integration tests remain release gates.
 2. **Financial core:** budgets, allocations, departments, projects, expense lifecycle, receipt metadata and immutable audit events.
 3. **Approvals:** configurable approval policies, reviewer routing, versioned decisions, delegation and idempotency.
 4. **Operations:** vendors, notifications, organization settings and activity feed.
@@ -95,7 +95,7 @@ Do not add speculative columns to the legacy personal-finance tables to represen
 
 ## Release gates
 
-- Keep this API in preview until the membership/authorization model and authenticated Clerk end-to-end tests are complete.
+- Keep this API in preview until membership administration/invitations, comprehensive tenant-isolation tests, and authenticated Clerk end-to-end tests are complete.
 - A schema migration must be additive, reviewed, tested against PostgreSQL, and accompanied by rollback/recovery notes.
 - Verify that one tenant cannot read, mutate, enumerate, or infer another tenant's resources.
 - Verify currency consistency, integer-minor-unit arithmetic, period boundaries, idempotent retries, optimistic concurrency, and audit immutability.
