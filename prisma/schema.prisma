@@ -629,7 +629,7 @@ model CorporateProject {
   code           String   @db.VarChar(80)
   name           String   @db.VarChar(200)
   description    String?  @db.VarChar(2000)
-  idempotencyKey String   
+  idempotencyKey String
   version        Int      @default(1)
   startsAt       DateTime?
   endsAt         DateTime?
@@ -655,7 +655,7 @@ model CorporateProjectBudget {
   fiscalYear     Int
   periodStart    DateTime
   periodEnd      DateTime
-  currency       String
+  currency       String   @db.VarChar(3)
   totalMinor     BigInt
   status         CorporateProjectBudgetStatus @default(DRAFT)
   version        Int @default(1)
