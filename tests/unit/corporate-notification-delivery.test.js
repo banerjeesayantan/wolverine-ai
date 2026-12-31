@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   queryRaw: vi.fn(),
   findUnique: vi.fn(),
   notificationUpdate: vi.fn(),
+  notificationUpdateMany: vi.fn(),
   deliveryCreate: vi.fn(),
   deliveryUpdate: vi.fn(),
   sendEmail: vi.fn(),
@@ -13,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({
   db: {
     $transaction: mocks.transaction,
-    corporateNotification: { update: mocks.notificationUpdate },
+    corporateNotification: { update: mocks.notificationUpdate, updateMany: mocks.notificationUpdateMany },
     corporateNotificationDelivery: { update: mocks.deliveryUpdate },
   },
 }));
@@ -51,6 +52,7 @@ describe("corporate notification delivery", () => {
     });
     mocks.findUnique.mockResolvedValue(notification);
     mocks.notificationUpdate.mockResolvedValue({});
+    mocks.notificationUpdateMany.mockResolvedValue({ count: 1 });
     mocks.deliveryCreate.mockResolvedValue({ id: "delivery-1" });
     mocks.deliveryUpdate.mockResolvedValue({});
   });
