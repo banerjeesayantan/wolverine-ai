@@ -413,6 +413,103 @@ async function route(request, path) {
   const currency = organization.currency;
   const query = new URL(request.url).searchParams;
 
+  if (resource === "reports" && !write) {
+    if (!["overview", "department-spend", "project-spend", "vendor-spend", "category-spend"].includes(id)) {
+      throw new ApiError(404, "NOT_FOUND", "Unknown report endpoint.");
+    }
+    const from = query.get("from");
+    const to = query.get("to");
+    const validDate = (value) => /^\\d{4}-\\d{2}-\\d{2}$/.test(value || "") && !Number.isNaN(Date.parse(`${value}T00:00:00.000Z`)) && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
+    if (!validDate(from) || !validDate(to)) {
+      throw new ApiError(400, "INVALID_REPORT_PERIOD", "Provide from and to as valid YYYY-MM-DD calendar dates.");
+    }
+    const periodStart = new Date(`${from}T00:00:00.000Z`);
+    const periodEndExclusive = new Date(Date.parse(`${to}T00:00:00.000Z`) + 86400000);
+    if (periodEndExclusive <= periodStart) throw new ApiError(400, "INVALID_REPORT_PERIOD", "The report end date must not precede its start date.");
+    if (periodEndExclusive.getTime() - periodStart.getTime() > 366 * 2 * 86400000) {
+      throw new ApiError(400, "REPORT_PERIOD_TOO_LARGE", "Report periods are limited to 24 months.");
+    }
+    const reportWhere = {
+      organizationId, currency,
+      expenseDate: { gte: periodStart, lt: periodEndExclusive },
+    };
+    const generatedAt = new Date();
+    const classify = (status) => status === "approved" ? "actual" :
+      ["pending", "in_review", "flagged"].includes(status) ? "committed" :
+      status === "rejected" ? "rejected" : "other";
+    const money = (value) => ({ amountMinor: minorDto(value), currency });
+    const statusRows = await db.expense.groupBy({
+      by: ["status"], where: reportWhere,
+      _sum: { amountMinor: true }, _count: { _all: true },
+    });
+    const totals = { actualMinor: 0n, committedMinor: 0n, rejectedMinor: 0n, otherMinor: 0n };
+    const counts = { approved: 0, pending: 0, inReview: 0, flagged: 0, rejected: 0, other: 0 };
+    for (const row of statusRows) {
+      const bucket = classify(row.status);
+      const amount = row._sum.amountMinor || 0n;
+      if (bucket === "actual") totals.actualMinor += amount;
+      else if (bucket === "committed") totals.committedMinor += amount;
+      else if (bucket === "rejected") totals.rejectedMinor += amount;
+      else totals.otherMinor += amount;
+      if (row.status === "approved") counts.approved += row._count._all;
+      else if (row.status === "pending") counts.pending += row._count._all;
+      else if (row.status === "in_review") counts.inReview += row._count._all;
+      else if (row.status === "flagged") counts.flagged += row._count._all;
+      else if (row.status === "rejected") counts.rejected += row._count._all;
+      else counts.other += row._count._all;
+    }
+    const meta = { organizationId, currency, period: { from, to, timezone: "UTC", startsAt: periodStart.toISOString(), endsAt: new Date(periodEndExclusive.getTime() - 1).toISOString() }, generatedAt };
+    if (id === "overview") {
+      return { data: {
+        ...meta,
+        totals: { actual: money(totals.actualMinor), committed: money(totals.committedMinor), rejected: money(totals.rejectedMinor), other: money(totals.otherMinor) },
+        counts: { ...counts, total: Object.values(counts).reduce((sum, count) => sum + count, 0) },
+        definitions: { actual: "Approved expenses.", committed: "Pending, in-review, and flagged expenses.", rejected: "Rejected expenses; excluded from actual and committed spend.", currency: "Organization base currency; no FX conversion is applied." },
+      } };
+    }
+    const field = id === "department-spend" ? "departmentId" : id === "project-spend" ? "projectId" : id === "vendor-spend" ? "vendorId" : "category";
+    const grouped = await db.expense.groupBy({
+      by: [field, "status"], where: id === "project-spend" || id === "vendor-spend" ? { ...reportWhere, [field]: { not: null } } : reportWhere,
+      _sum: { amountMinor: true }, _count: { _all: true },
+    });
+    const keys = [...new Set(grouped.map((row) => row[field]).filter((value) => value !== null))];
+    let labels = new Map();
+    if (id === "department-spend" && keys.length) {
+      const records = await db.department.findMany({ where: { organizationId, id: { in: keys } }, select: { id: true, name: true } });
+      labels = new Map(records.map((item) => [item.id, item.name]));
+    } else if (id === "project-spend" && keys.length) {
+      const records = await db.corporateProject.findMany({ where: { organizationId, id: { in: keys } }, select: { id: true, code: true, name: true } });
+      labels = new Map(records.map((item) => [item.id, { code: item.code, name: item.name }]));
+    } else if (id === "vendor-spend" && keys.length) {
+      const records = await db.corporateVendor.findMany({ where: { organizationId, id: { in: keys } }, select: { id: true, code: true, name: true } });
+      labels = new Map(records.map((item) => [item.id, { code: item.code, name: item.name }]));
+    }
+    const byKey = new Map();
+    for (const row of grouped) {
+      const key = String(row[field]);
+      if (!byKey.has(key)) byKey.set(key, { key, actualMinor: 0n, committedMinor: 0n, rejectedMinor: 0n, otherMinor: 0n, expenseCount: 0 });
+      const item = byKey.get(key);
+      const bucket = classify(row.status);
+      const amount = row._sum.amountMinor || 0n;
+      if (bucket === "actual") item.actualMinor += amount;
+      else if (bucket === "committed") item.committedMinor += amount;
+      else if (bucket === "rejected") item.rejectedMinor += amount;
+      else item.otherMinor += amount;
+      item.expenseCount += row._count._all;
+    }
+    const data = [...byKey.values()].map((item) => ({
+      id: item.key,
+      ...(id === "category-spend" ? { name: item.key } : id === "department-spend" ? { name: labels.get(item.key) || "Department" } : { ...labels.get(item.key) }),
+      actual: money(item.actualMinor), committed: money(item.committedMinor), rejected: money(item.rejectedMinor),
+      other: money(item.otherMinor), expenseCount: item.expenseCount,
+    })).sort((a, b) => {
+      const left = BigInt(a.actual.amountMinor) + BigInt(a.committed.amountMinor);
+      const right = BigInt(b.actual.amountMinor) + BigInt(b.committed.amountMinor);
+      return left === right ? String(a.name || a.code || a.id).localeCompare(String(b.name || b.code || b.id)) : left > right ? -1 : 1;
+    });
+    return { data, meta };
+  }
+
   if (resource === "settings" && !write) {
     if (id && id !== "history") throw new ApiError(404, "NOT_FOUND", "Unknown settings endpoint.");
     if (id === "history") {
