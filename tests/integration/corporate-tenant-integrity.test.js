@@ -25,7 +25,7 @@ async function fixture(run) {
       ids.orgA, ids.userA, "Tenant A", ids.orgB, ids.userB, "Tenant B",
     ]);
     await client.query(
-      'INSERT INTO "organization_members" ("id", "organizationId", "userId", "role", "status", "updatedAt") VALUES ($1,$2,$3,\'OWNER\',\'ACTIVE\',NOW()),($4,$5,$6,\'OWNER\',\'ACTIVE\',NOW())',
+      `INSERT INTO "organization_members" ("id", "organizationId", "userId", "role", "status", "updatedAt") VALUES ($1,$2,$3,'OWNER','ACTIVE',NOW()),($4,$5,$6,'OWNER','ACTIVE',NOW())`,
       [ids.memberA, ids.orgA, ids.userA, ids.memberB, ids.orgB, ids.userB],
     );
     await client.query(
@@ -33,7 +33,7 @@ async function fixture(run) {
       [ids.deptA, ids.orgA, "A Department", ids.deptB, ids.orgB, "B Department"],
     );
     await client.query(
-      'INSERT INTO "corporate_budget_plans" ("id","organizationId","name","fiscalYear","periodStart","periodEnd","currency","totalMinor","status","version","idempotencyKey","createdById","updatedAt") VALUES ($1,$2,$3,2027,NOW(),NOW()+INTERVAL \'1 year\',\'USD\',100000,\'DRAFT\',1,$4,$5,NOW())',
+      `INSERT INTO "corporate_budget_plans" ("id","organizationId","name","fiscalYear","periodStart","periodEnd","currency","totalMinor","status","version","idempotencyKey","createdById","updatedAt") VALUES ($1,$2,$3,2027,NOW(),NOW()+INTERVAL '1 year','USD',100000,'DRAFT',1,$4,$5,NOW())`,
       [ids.budgetA, ids.orgA, "A Budget", `budget-${ids.budgetA}`, ids.userA],
     );
     await run(client, ids);
@@ -62,7 +62,7 @@ describe("corporate tenant integrity constraints", () => {
   it("rejects an expense that references another organization's department", async () => {
     await fixture(async (c, ids) => {
       await expectConstraintViolation(c,
-        'INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,\'Merchant\',\'Travel\',\'Client visit\',NOW(),\'USD\',1000,$5,NOW())',
+        `INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,'Merchant','Travel','Client visit',NOW(),'USD',1000,$5,NOW())`,
         [randomUUID(), ids.orgA, ids.deptB, ids.userA, randomUUID()],
         "expense_department_same_organization",
       );
@@ -72,7 +72,7 @@ describe("corporate tenant integrity constraints", () => {
   it("rejects an expense submitted by a user who is not an active member of its organization", async () => {
     await fixture(async (c, ids) => {
       await expectConstraintViolation(c,
-        'INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,\'Merchant\',\'Travel\',\'Client visit\',NOW(),\'USD\',1000,$5,NOW())',
+        `INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,'Merchant','Travel','Client visit',NOW(),'USD',1000,$5,NOW())`,
         [randomUUID(), ids.orgA, ids.deptA, ids.userB, randomUUID()],
         "expense_submitter_active_member",
       );
@@ -83,11 +83,11 @@ describe("corporate tenant integrity constraints", () => {
     await fixture(async (c, ids) => {
       const expenseId = randomUUID();
       await c.query(
-        'INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,\'Merchant\',\'Travel\',\'Client visit\',NOW(),\'USD\',1000,$5,NOW())',
+        `INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,'Merchant','Travel','Client visit',NOW(),'USD',1000,$5,NOW())`,
         [expenseId, ids.orgA, ids.deptA, ids.userA, randomUUID()],
       );
       await expectConstraintViolation(c,
-        'INSERT INTO "ExpenseEvent" ("id","expenseId","actorId","decision","reason","idempotencyKey") VALUES ($1,$2,$3,\'APPROVED\',\'Reviewed\',$4)',
+        `INSERT INTO "ExpenseEvent" ("id","expenseId","actorId","decision","reason","idempotencyKey") VALUES ($1,$2,$3,'APPROVED','Reviewed',$4)`,
         [randomUUID(), expenseId, ids.userB, randomUUID()],
         "expense_event_actor_same_organization",
       );
@@ -107,7 +107,7 @@ describe("corporate tenant integrity constraints", () => {
   it("rejects budget revisions written by a user outside the budget organization", async () => {
     await fixture(async (c, ids) => {
       await expectConstraintViolation(c,
-        'INSERT INTO "corporate_budget_revisions" ("id","budgetPlanId","version","action","totalMinor","allocations","snapshot","reason","actorId","idempotencyKey") VALUES ($1,$2,1,\'CREATE\',100000,\'[]\'::jsonb,\'{}\'::jsonb,\'Initial\',$3,$4)',
+        `INSERT INTO "corporate_budget_revisions" ("id","budgetPlanId","version","action","totalMinor","allocations","snapshot","reason","actorId","idempotencyKey") VALUES ($1,$2,1,'CREATE',100000,'[]'::jsonb,'{}'::jsonb,'Initial',$3,$4)`,
         [randomUUID(), ids.budgetA, ids.userB, randomUUID()],
         "budget_revision_actor_same_organization",
       );
@@ -118,11 +118,11 @@ describe("corporate tenant integrity constraints", () => {
     await fixture(async (c, ids) => {
       const expenseId = randomUUID();
       await c.query(
-        'INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,\'Merchant\',\'Travel\',\'Client visit\',NOW(),\'USD\',1000,$5,NOW())',
+        `INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,'Merchant','Travel','Client visit',NOW(),'USD',1000,$5,NOW())`,
         [expenseId, ids.orgA, ids.deptA, ids.userA, randomUUID()],
       );
       await c.query(
-        'INSERT INTO "ExpenseEvent" ("id","expenseId","actorId","decision","reason","idempotencyKey") VALUES ($1,$2,$3,\'APPROVED\',\'Reviewed\',$4)',
+        `INSERT INTO "ExpenseEvent" ("id","expenseId","actorId","decision","reason","idempotencyKey") VALUES ($1,$2,$3,'APPROVED','Reviewed',$4)`,
         [randomUUID(), expenseId, ids.userA, randomUUID()],
       );
       await c.query(
