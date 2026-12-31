@@ -55,6 +55,7 @@ const budgetRevisionInput = budgetPlanInput.extend({
   reason: z.string().trim().min(1).max(500),
   expectedVersion: z.number().int().positive(),
 });
+const assignmentInput = z.object({ reviewerId: text, reason: z.string().trim().min(1).max(500), idempotencyKey: text.optional() });
 const reviewInput = z.object({
   decision: z.enum(["approve", "reject", "request_changes"]),
   reason: z.string().trim().max(500),
@@ -149,7 +150,7 @@ function approvalDto(e) {
   return {
     id: e.id, organizationId: e.organizationId, type: "expense", title: e.merchant,
     requester: { userId: e.employeeId, displayName: e.employee?.name || e.employee?.email || "Workspace member" },
-    departmentId: e.departmentId, departmentName: e.department.name, assignedReviewer: null,
+    departmentId: e.departmentId, departmentName: e.department.name, assignedReviewer: (() => { const active = e.approvalAssignments?.find((a) => a.status === "ACTIVE"); return active ? { userId: active.reviewerId, name: active.reviewer?.name || active.reviewer?.email || "Workspace reviewer", assignedAt: active.createdAt } : null; })(),
     amount: { amountMinor: minorDto(e.amountMinor), currency: e.currency },
     businessPurpose: e.businessPurpose, submittedAt: e.createdAt,
     status: e.status === "flagged" ? "changes_requested" : e.status === "in_review" ? "pending" : e.status,
@@ -167,7 +168,7 @@ async function review(request, user, organizationId, expenseId) {
   const version = body.expectedVersion ?? body.version;
   if (!key || version === undefined) throw new ApiError(400, "INVALID_DECISION", "Version and idempotency key are required.");
   const where = { id: expenseId, organizationId };
-  const include = { department: true, employee: true };
+  const include = { department: true, employee: true, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } } };
   return db.$transaction(async (tx) => {
     if (!(await tx.expense.findFirst({ where }))) throw new ApiError(404, "NOT_FOUND", "Expense not found.");
     let event = await tx.expenseEvent.findUnique({ where: { expenseId_idempotencyKey: { expenseId, idempotencyKey: key } } });
@@ -175,12 +176,15 @@ async function review(request, user, organizationId, expenseId) {
       throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different decision.");
     }
     if (!event) {
+      const assignment = await tx.corporateApprovalAssignment.findFirst({ where: { expenseId, organizationId, status: "ACTIVE" } });
+      if (assignment && assignment.reviewerId !== user.id) throw new ApiError(403, "NOT_ASSIGNED_REVIEWER", "Only the currently assigned reviewer may decide this expense. Ask an organization administrator to reassign it.");
       const { count } = await tx.expense.updateMany({
         where: { ...where, version, status: { in: OPEN } },
         data: { status: NEXT_STATUS[body.decision], version: { increment: 1 } },
       });
       if (!count) throw new ApiError(409, "VERSION_CONFLICT", "This record changed. Refresh and try again.");
       event = await tx.expenseEvent.create({ data: { expenseId, actorId: user.id, decision: body.decision, reason: body.reason, idempotencyKey: key } });
+      if (assignment) await tx.corporateApprovalAssignment.update({ where: { id: assignment.id }, data: { status: "COMPLETED" } });
     }
     const expense = await tx.expense.findFirst({ where, include });
     return { expense, event };
@@ -666,6 +670,46 @@ async function route(request, path) {
     }
     return { data: expenseDto(saved) };
   }
+  if (write && resource === "approvals" && id && (action === "assign" || action === "delegate")) {
+    const data = assignmentInput.parse(await request.json());
+    const key = data.idempotencyKey || request.headers.get("idempotency-key");
+    if (!key) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "An Idempotency-Key is required for reviewer assignment.");
+    const idempotencyKey = text.parse(key);
+    const expense = await db.expense.findFirst({ where: { id, organizationId }, select: { id: true, employeeId: true, status: true } });
+    if (!expense) throw new ApiError(404, "NOT_FOUND", "Expense not found.");
+    if (!OPEN.includes(expense.status)) throw new ApiError(409, "EXPENSE_NOT_OPEN", "Only open expenses can be assigned.");
+    const isDelegation = action === "delegate";
+    if (isDelegation) {
+      const current = await db.corporateApprovalAssignment.findFirst({ where: { expenseId: id, organizationId, status: "ACTIVE" } });
+      if (!current || current.reviewerId !== user.id) throw new ApiError(403, "NOT_ASSIGNED_REVIEWER", "Only the current assigned reviewer may delegate this approval.");
+    } else if (!canManageDepartments(role)) {
+      throw new ApiError(403, "FORBIDDEN", "Only organization finance administrators may assign reviewers.");
+    }
+    const reviewer = await db.organizationMember.findFirst({
+      where: { organizationId, userId: data.reviewerId, status: "ACTIVE", role: { in: ["OWNER", "ADMIN", "FINANCE_MANAGER", "APPROVER"] } },
+      select: { userId: true },
+    });
+    if (!reviewer) throw new ApiError(422, "INVALID_REVIEWER", "The selected reviewer must be an active approver or finance administrator in this organization.");
+    if (reviewer.userId === expense.employeeId) throw new ApiError(422, "SELF_REVIEW_NOT_ALLOWED", "An expense submitter cannot review their own expense.");
+    const assignment = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+      const previous = await tx.corporateApprovalAssignment.findUnique({ where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } } });
+      if (previous) {
+        if (previous.expenseId !== id || previous.reviewerId !== reviewer.userId || previous.reason !== data.reason || previous.delegatedFromId !== (isDelegation ? user.id : null)) {
+          throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different assignment.");
+        }
+        return previous;
+      }
+      const active = await tx.corporateApprovalAssignment.findFirst({ where: { expenseId: id, organizationId, status: "ACTIVE" } });
+      if (isDelegation && (!active || active.reviewerId !== user.id)) throw new ApiError(409, "ASSIGNMENT_CHANGED", "The active reviewer changed. Refresh before delegating.");
+      if (active) await tx.corporateApprovalAssignment.update({ where: { id: active.id }, data: { status: "REPLACED" } });
+      return tx.corporateApprovalAssignment.create({ data: {
+        organizationId, expenseId: id, reviewerId: reviewer.userId, assignedById: user.id,
+        delegatedFromId: isDelegation ? user.id : null, reason: data.reason, idempotencyKey,
+      }, include: { reviewer: { select: { id: true, name: true, email: true } } } });
+    });
+    return { data: { id: assignment.id, expenseId: assignment.expenseId, reviewer: { userId: assignment.reviewerId, name: assignment.reviewer?.name || assignment.reviewer?.email || null }, status: assignment.status, delegatedFromId: assignment.delegatedFromId, reason: assignment.reason, createdAt: assignment.createdAt } };
+  }
   if (write && resource === "expenses" && action === "review") {
     if (!canDecideExpenses(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot decide expenses.");
     const { expense, event } = await review(request, user, organizationId, id);
@@ -683,7 +727,7 @@ async function route(request, path) {
   if (["departments", "expenses", "approvals", "overview"].includes(resource)) {
     [departments, expenses] = await Promise.all([
       db.department.findMany({ where, orderBy: { name: "asc" } }),
-      db.expense.findMany({ where, include: { department: true, employee: true, receipt: { select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } } }, orderBy: { createdAt: "desc" } }),
+      db.expense.findMany({ where, include: { department: true, employee: true, receipt: { select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } } }, orderBy: { createdAt: "desc" } }),
     ]);
   }
   const meta = { currency, asOf: new Date() };
