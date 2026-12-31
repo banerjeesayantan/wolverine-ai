@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   txFindFirst: vi.fn(),
   updateMany: vi.fn(),
   createEvent: vi.fn(),
+  activeAssignment: vi.fn(),
+  ownedProject: vi.fn(),
   requireApiUser: vi.fn(),
   enforceRateLimit: vi.fn(),
   transaction: vi.fn(),
@@ -57,6 +59,8 @@ describe("corporate membership lifecycle route", () => {
         findFirst: mocks.txFindFirst,
         updateMany: mocks.updateMany,
       },
+      corporateApprovalAssignment: { findFirst: mocks.activeAssignment },
+      corporateProject: { findFirst: mocks.ownedProject },
       corporateMembershipEvent: { create: mocks.createEvent },
     }));
   });
@@ -126,3 +130,45 @@ describe("corporate membership lifecycle route", () => {
     expect(mocks.createEvent).not.toHaveBeenCalled();
   });
 });
+  it("removes access without deleting membership history and records the reason", async () => {
+    mocks.txFindFirst.mockResolvedValueOnce({ ...member, status: "ACTIVE" }).mockResolvedValueOnce({ ...member, status: "REMOVED" });
+    mocks.activeAssignment.mockResolvedValue(null);
+    mocks.ownedProject.mockResolvedValue(null);
+    const request = new Request(`http://localhost/api/v1/organizations/${organizationId}/members/${member.id}/remove`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason: "Employment ended" }),
+    });
+    const response = await POST(request, context("remove"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: { id: member.id, status: "REMOVED" } });
+    expect(mocks.updateMany).toHaveBeenCalledWith({
+      where: { id: member.id, organizationId, status: "ACTIVE", role: "EMPLOYEE" },
+      data: { status: "REMOVED" },
+    });
+    expect(mocks.createEvent).toHaveBeenCalledWith({ data: expect.objectContaining({
+      action: "MEMBER_REMOVED", reason: "Employment ended", targetUserId: member.userId,
+    }) });
+  });
+
+  it("blocks owner removal until an explicit ownership transfer occurs", async () => {
+    mocks.txFindFirst.mockResolvedValue({ ...member, role: "OWNER" });
+    const request = new Request(`http://localhost/api/v1/organizations/${organizationId}/members/${member.id}/remove`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason: "Transfer" }),
+    });
+    const response = await POST(request, context("remove"));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "OWNER_TRANSFER_REQUIRED" } });
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("blocks removal while active approval assignments remain", async () => {
+    mocks.txFindFirst.mockResolvedValue({ ...member, status: "ACTIVE" });
+    mocks.activeAssignment.mockResolvedValue({ id: "assignment-1" });
+    const request = new Request(`http://localhost/api/v1/organizations/${organizationId}/members/${member.id}/remove`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason: "Offboarding" }),
+    });
+    const response = await POST(request, context("remove"));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "MEMBER_HAS_ACTIVE_APPROVALS" } });
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+
