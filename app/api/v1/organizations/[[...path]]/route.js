@@ -192,33 +192,48 @@ function projectBudgetDto(budget) {
   };
 }
 async function loadProjectBudgetUsage(budget) {
-  const expenses = await db.expense.findMany({
+  const groups = await db.expense.groupBy({
+    by: ["status"],
     where: { organizationId: budget.organizationId, projectId: budget.projectId, currency: budget.currency,
       expenseDate: { gte: budget.periodStart, lte: budget.periodEnd },
       status: { in: ["approved", "pending", "in_review", "flagged"] } },
-    select: { amountMinor: true, status: true },
+    _sum: { amountMinor: true },
+    _count: { id: true },
   });
-  const usage = summarizeProjectBudgetUsage(budget.totalMinor, expenses);
+  const amountFor = (statuses) => groups
+    .filter((group) => statuses.includes(group.status))
+    .reduce((total, group) => total + (group._sum.amountMinor ?? 0n), 0n);
+  const actualMinor = amountFor(["approved"]);
+  const committedMinor = amountFor(["pending", "in_review", "flagged"]);
+  const totalMinor = BigInt(budget.totalMinor);
+  const utilizationTenths = (actualMinor * 1000n + totalMinor / 2n) / totalMinor;
+  const expenseCount = groups.reduce((total, group) => total + group._count.id, 0);
   return {
-    actualMinor: minorDto(usage.actualMinor),
-    committedMinor: minorDto(usage.committedMinor),
-    remainingMinor: minorDto(usage.remainingMinor),
-    utilizationPercent: usage.utilizationPercent,
-    expenseCount: usage.expenseCount,
+    actualMinor: minorDto(actualMinor),
+    committedMinor: minorDto(committedMinor),
+    remainingMinor: minorDto(totalMinor - actualMinor - committedMinor),
+    utilizationPercent: Number(utilizationTenths) / 10,
+    expenseCount,
   };
 }
 
 async function loadBudgetUsage(plan) {
-  const expenses = await db.expense.findMany({
+  const groups = await db.expense.groupBy({
+    by: ["departmentId", "status"],
     where: {
       organizationId: plan.organizationId,
       currency: plan.currency,
       expenseDate: { gte: plan.periodStart, lte: plan.periodEnd },
       status: { in: ["approved", "pending", "in_review", "flagged"] },
     },
-    select: { departmentId: true, amountMinor: true, status: true },
+    _sum: { amountMinor: true },
   });
-  const usage = summarizeBudgetUsage(plan.allocations, expenses);
+  const aggregatedExpenses = groups.map((group) => ({
+    departmentId: group.departmentId,
+    amountMinor: group._sum.amountMinor ?? 0n,
+    status: group.status,
+  }));
+  const usage = summarizeBudgetUsage(plan.allocations, aggregatedExpenses);
   const allocatedMinor = plan.allocations.reduce((total, allocation) => total + BigInt(allocation.allocatedMinor), 0n);
   return {
     actualMinor: minorDto(usage.actualMinor),
