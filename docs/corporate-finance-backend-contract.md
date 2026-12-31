@@ -54,6 +54,9 @@ Invitation tokens are generated with cryptographically secure randomness, stored
 |---|---|---|---|
 | GET | `/api/v1/organizations` | Discover all active organization memberships | Creates the legacy owner workspace only when the caller has no existing workspace bootstrap |
 | GET | `/api/v1/organizations/{organizationId}/overview` | Budget/spend summary, department allocation, recent expenses | Based on corporate department budgets and approved expenses; current-year aggregate |
+| GET | `/api/v1/organizations/{organizationId}/settings` | Read organization profile, currency, timezone, fiscal calendar, and version | Active member |
+| POST | `/api/v1/organizations/{organizationId}/settings` | Update organization settings with audit history | Owner / Admin; expectedVersion, reason, Idempotency-Key |
+| GET | `/api/v1/organizations/{organizationId}/settings/history` | Read immutable settings change history | Active member |
 | GET | `/api/v1/organizations/{organizationId}/departments` | List departments | Basic records only |
 | POST | `/api/v1/organizations/{organizationId}/departments` | Create or update a department allocation | Upsert by department name; no manager/team assignment |
 | GET | `/api/v1/organizations/{organizationId}/projects` | List organization projects with department, owner, and budget summaries | Active organization member; bounded to 100 records |
@@ -81,6 +84,18 @@ Invitation tokens are generated with cryptographically secure randomness, stored
 | POST | `/api/v1/organizations/{organizationId}/approvals/{approvalId}/delegate` | Delegate an approval to another eligible reviewer | Current assigned reviewer only; idempotent; delegation history retained |
 | GET | `/api/v1/organizations/{organizationId}/approvals/{approvalId}/assignments` | Read assignment/delegation history | Active organization member |\n| GET | `/api/v1/organizations/{organizationId}/notifications` | List the signed-in member’s in-app notifications and unread count | Active organization member; recipient-scoped |\n| POST | `/api/v1/organizations/{organizationId}/notifications/{notificationId}/read` | Mark one notification as read | Notification recipient only |\n| POST | `/api/v1/organizations/{organizationId}/notifications/read-all` | Mark all of the caller’s notifications as read | Notification recipient only |\n| POST | `/api/v1/organizations/{organizationId}/notifications/{notificationId}/retry` | Retry a failed email delivery | Notification recipient only; sent messages cannot be retried |
 | POST | `/api/v1/organizations/{organizationId}/approvals/{approvalId}/decision` | Decide an expense approval | Uses version check, append-only decision event, and active-reviewer enforcement when assigned |
+
+## Organization settings API
+
+Organization settings are organization-owned and separate from personal profile or account preferences. All active members may read the current settings and settings history. Only OWNER and ADMIN may update them. The update endpoint requires an expected organization version, an idempotency key, and a reason; it validates the IANA time-zone identifier and ISO 4217-style three-letter currency code, then commits the settings change and its immutable audit snapshot in one transaction. Stale versions return `409 VERSION_CONFLICT`; reusing a key with a different payload returns `409 IDEMPOTENCY_KEY_REUSED`. PostgreSQL enforces active-member actors and prevents settings-event updates/deletes.
+
+| Method | Path | Purpose | Access |
+|---|---|---|---|
+| GET | `/api/v1/organizations/{organizationId}/settings` | Read organization name, currency, timezone, fiscal-year start month, and configuration version | Active member |
+| POST | `/api/v1/organizations/{organizationId}/settings` | Update organization profile and financial calendar settings | Owner / Admin; expectedVersion, reason, Idempotency-Key |
+| GET | `/api/v1/organizations/{organizationId}/settings/history` | Read immutable settings change snapshots | Active member |
+
+Integration credentials are deliberately not accepted or returned by this API. Provider connection lifecycle, secret-manager references, OAuth callbacks, and verified connection status require a dedicated integration adapter and are not represented as connected until that workflow exists.
 
 ## Corporate budget API
 
@@ -161,7 +176,7 @@ A project can have one budget per fiscal year. Project budgets use integer minor
 2. **Financial core:** versioned corporate budget plans, fiscal periods, department allocations, lifecycle transitions, and immutable revision snapshots are implemented in progress; budget actuals and commitments are implemented; versioned expense-policy evaluation and immutable policy snapshots are implemented; advanced receipt lifecycle (replacement/deletion/retention and external object storage) and expense audit expansion remain.
 3. **Financial core expansion:** project and project-budget APIs, expense-to-project attribution, actual/commitment reconciliation, and database tenant-integrity guards are implemented; advanced multi-department project allocations, project-level approvals, and immutable expense audit expansion remain.
 4. **Approvals:** configurable approval policies, reviewer routing, versioned decisions, delegation and idempotency.
-5. **Operations:** vendors, notifications, organization settings and activity feed.
+5. **Operations:** vendors, notifications, and organization profile/financial-calendar settings are implemented; external integration lifecycle and activity feed remain.
 6. **Intelligence:** deterministic organization-scoped analytics, report snapshots, evidence-backed insights and approved agent tools.
 7. **Frontend integration:** typed contract parity, Clerk token provider, loading/empty/error states, authenticated E2E coverage and preview deployment.
 
