@@ -414,7 +414,7 @@ model CorporateMembershipEvent {
   actorId        String
   actor          User         @relation("CorporateMembershipEventActor", fields: [actorId], references: [id], onDelete: Restrict)
   targetUserId   String?
-  targetUser     User?        @relation("CorporateMembershipEventTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+  targetUser     User?        @relation("CorporateMembershipEventTarget", fields: [targetUserId], references: [id], onDelete: Restrict)
   invitationId   String?
   action         String       @db.VarChar(40)
   reason         String?      @db.VarChar(500)
