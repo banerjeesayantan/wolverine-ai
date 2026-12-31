@@ -128,6 +128,24 @@ describe("corporate multi-stage approval decisions", () => {
     });
   });
 
+  it("keeps a committed approval successful when next-stage notification fan-out fails", async () => {
+    mocks.findStageMembers.mockRejectedValueOnce(new Error("notification lookup unavailable"));
+
+    const response = await POST(
+      new Request(`http://localhost/api/v1/organizations/${organizationId}/approvals/${expenseId}/decision`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": "stage-notification-failure" },
+        body: JSON.stringify({ decision: "approve", reason: "Reviewed", expectedVersion: 1 }),
+      }),
+      context,
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.updateExpense).toHaveBeenCalledWith(expect.objectContaining({
+      data: { status: "in_review", version: { increment: 1 } },
+    }));
+  });
+
   it("prevents the expense submitter from reviewing their own expense", async () => {
     mocks.findExpense.mockResolvedValue({
       id: expenseId,
