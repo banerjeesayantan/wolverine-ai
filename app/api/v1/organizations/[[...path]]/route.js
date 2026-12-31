@@ -1906,7 +1906,7 @@ async function route(request, path) {
     const periodLabel = fiscalStartMonth === 1 ? String(fiscalStartYear) : `${fiscalStartYear}/${fiscalStartYear + 1}`;
     const rawRecentLimit = query.get("recentExpenseLimit");
     const recentLimit = rawRecentLimit === null ? 5 : Number(rawRecentLimit);
-    if (!Number.isInteger(recentLimit) || recentLimit < 1 || recentLimit > 50 || (rawRecentLimit !== null && !/^\\d+$/.test(rawRecentLimit))) {
+    if (!Number.isInteger(recentLimit) || recentLimit < 1 || recentLimit > 50 || (rawRecentLimit !== null && !/^\d+$/.test(rawRecentLimit))) {
       throw new ApiError(400, "INVALID_PAGE_SIZE", "recentExpenseLimit must be an integer between 1 and 50.");
     }
     const filter = query.get("expenseStatus") || "pending";
