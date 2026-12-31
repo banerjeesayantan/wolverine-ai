@@ -1110,6 +1110,59 @@ async function route(request, path) {
     return { data: { id: updated.id, status: updated.status } };
   }
 
+  if (write && resource === "members" && id && action === "remove") {
+    if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage members.");
+    const data = z.object({ reason: z.string().trim().min(1).max(500) }).parse(await request.json());
+    const removed = await db.$transaction(async (tx) => {
+      const target = await tx.organizationMember.findFirst({ where: { id, organizationId } });
+      if (!target || target.role === "OWNER") {
+        throw new ApiError(409, "OWNER_TRANSFER_REQUIRED", "An organization owner cannot be removed. Transfer ownership first.");
+      }
+      if (target.userId === user.id) {
+        throw new ApiError(409, "SELF_REMOVAL_BLOCKED", "You cannot remove your own organization access.");
+      }
+      if (target.role === "ADMIN" && role !== "OWNER") {
+        throw new ApiError(403, "FORBIDDEN", "Only the organization owner can remove an administrator.");
+      }
+      if (target.status === "REMOVED") {
+        throw new ApiError(409, "MEMBER_ALREADY_REMOVED", "This member has already been removed.");
+      }
+      const [activeAssignment, ownedProject] = await Promise.all([
+        tx.corporateApprovalAssignment.findFirst({
+          where: { organizationId, reviewerId: target.userId, status: "ACTIVE" },
+          select: { id: true },
+        }),
+        tx.corporateProject.findFirst({
+          where: { organizationId, ownerId: target.userId, status: { in: ["PLANNED", "ACTIVE", "ON_HOLD"] } },
+          select: { id: true },
+        }),
+      ]);
+      if (activeAssignment) {
+        throw new ApiError(409, "MEMBER_HAS_ACTIVE_APPROVALS", "Reassign this member's active approval assignments before removal.");
+      }
+      if (ownedProject) {
+        throw new ApiError(409, "MEMBER_OWNS_ACTIVE_PROJECTS", "Reassign this member's active projects before removal.");
+      }
+      const changed = await tx.organizationMember.updateMany({
+        where: { id, organizationId, status: target.status, role: target.role },
+        data: { status: "REMOVED" },
+      });
+      if (changed.count !== 1) {
+        throw new ApiError(409, "MEMBER_CHANGED_CONCURRENTLY", "The member changed while removal was being applied. Refresh and try again.");
+      }
+      const member = await tx.organizationMember.findFirst({ where: { id, organizationId } });
+      await tx.corporateMembershipEvent.create({
+        data: {
+          organizationId, actorId: user.id, targetUserId: target.userId,
+          action: "MEMBER_REMOVED", reason: data.reason,
+          snapshot: { role: target.role, previousStatus: target.status, status: member.status },
+        },
+      });
+      return member;
+    });
+    return { data: { id: removed.id, status: removed.status } };
+  }
+
   if (write && resource === "departments") {
     if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage department allocations.");
     const data = departmentInput.parse(await request.json());
