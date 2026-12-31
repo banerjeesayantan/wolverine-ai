@@ -66,7 +66,7 @@ describe("corporate receipt object storage", () => {
 
     const result = await getReceiptObject({
       storageProvider: "r2",
-      objectKey: "corporate/org-1/expenses/expense-1/receipt",
+      objectKey: "corporate/org-1/expenses/expense-1/123e4567-e89b-12d3-a456-426614174000",
       sizeBytes: buffer.length,
       sha256: createHash("sha256").update(buffer).digest("hex"),
     });
@@ -82,7 +82,7 @@ describe("corporate receipt object storage", () => {
 
     await expect(getReceiptObject({
       storageProvider: "r2",
-      objectKey: "corporate/org-1/expenses/expense-1/receipt",
+      objectKey: "corporate/org-1/expenses/expense-1/123e4567-e89b-12d3-a456-426614174000",
       sizeBytes: 99,
       sha256: "0".repeat(64),
     })).rejects.toThrow(/integrity verification failed/);
@@ -93,7 +93,7 @@ describe("corporate receipt object storage", () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
 
-    await deleteReceiptObject("corporate/org-1/expenses/expense-1/receipt");
+    await deleteReceiptObject("corporate/org-1/expenses/expense-1/123e4567-e89b-12d3-a456-426614174000");
 
     expect(fetchMock.mock.calls[0][1].method).toBe("DELETE");
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toMatch(/^AWS4-HMAC-SHA256/);
