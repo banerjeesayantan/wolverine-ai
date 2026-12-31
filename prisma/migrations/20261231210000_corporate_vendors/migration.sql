@@ -62,14 +62,17 @@ ALTER TABLE "Expense" ADD CONSTRAINT "Expense_vendor_fkey" FOREIGN KEY ("vendorI
 
 CREATE FUNCTION enforce_corporate_vendor_tenant() RETURNS trigger AS $$
 BEGIN
-  IF NOT EXISTS (
+  IF TG_OP = 'INSERT' AND NOT EXISTS (
     SELECT 1 FROM "organization_members" m
     WHERE m."organizationId"=NEW."organizationId" AND m."userId"=NEW."createdById" AND m."status"='ACTIVE'
-  ) OR NOT EXISTS (
+  ) THEN
+    RAISE EXCEPTION 'Vendor creator must be an active member of the same organization' USING ERRCODE='23514';
+  END IF;
+  IF NOT EXISTS (
     SELECT 1 FROM "organization_members" m
     WHERE m."organizationId"=NEW."organizationId" AND m."userId"=NEW."updatedById" AND m."status"='ACTIVE'
   ) THEN
-    RAISE EXCEPTION 'Vendor actors must be active members of the same organization' USING ERRCODE='23514';
+    RAISE EXCEPTION 'Vendor updater must be an active member of the same organization' USING ERRCODE='23514';
   END IF;
   RETURN NEW;
 END;
