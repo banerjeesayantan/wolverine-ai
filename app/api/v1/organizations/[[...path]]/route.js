@@ -10,6 +10,7 @@ import { stableJson, budgetAllocationTotal, summarizeBudgetUsage, safeMinorNumbe
 import { evaluateExpensePolicy } from "@/lib/corporate/expense-policy";
 import { summarizeProjectBudgetUsage } from "@/lib/corporate/project-budgets";
 import { validateReceiptUpload } from "@/lib/security/file-validation";
+import { putReceiptObject, getReceiptObject, deleteReceiptObject } from "@/lib/corporate/receipt-storage";
 import { isVendorStatusTransitionAllowed } from "@/lib/corporate/vendors";
 import { addCorporateReportAmount, createCorporateReportTotals } from "@/lib/corporate/reports";
 import { deliverCorporateNotification } from "@/lib/corporate/notification-delivery";
@@ -724,24 +725,35 @@ async function route(request, path) {
     const suppliedName = typeof file.name === "string" ? file.name : "receipt";
     const fileName = suppliedName.replace(/[\/\r\n\0]/g, "_").slice(0, 180) || "receipt";
     const sha256 = createHash("sha256").update(buffer).digest("hex");
-    const receipt = await db.corporateExpenseReceipt.create({ data: {
-      organizationId, expenseId: id, uploadedById: user.id, fileName,
-      contentType: mimeType, sizeBytes: buffer.length, sha256, data: buffer,
-    }, select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } });
+    const stored = await putReceiptObject({ organizationId, expenseId: id, buffer, mimeType });
+    let receipt;
+    try {
+      receipt = await db.corporateExpenseReceipt.create({ data: {
+        organizationId, expenseId: id, uploadedById: user.id, fileName,
+        contentType: mimeType, sizeBytes: buffer.length, sha256,
+        storageProvider: stored.storageProvider, objectKey: stored.objectKey, data: stored.data,
+      }, select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } });
+    } catch (error) {
+      if (stored.storageProvider === "r2" && stored.objectKey) {
+        try { await deleteReceiptObject(stored.objectKey); } catch { /* orphan cleanup is handled operationally */ }
+      }
+      throw error;
+    }
     return { data: { ...receipt, state: "available", sha256 } };
   }
   if (resource === "expenses" && id && action === "receipt" && request.method === "GET") {
     const receipt = await db.corporateExpenseReceipt.findFirst({
       where: { expenseId: id, organizationId },
-      select: { fileName: true, contentType: true, data: true, sha256: true },
+      select: { fileName: true, contentType: true, sizeBytes: true, sha256: true, storageProvider: true, objectKey: true, data: true },
     });
     if (!receipt) throw new ApiError(404, "RECEIPT_NOT_FOUND", "No receipt is attached to this expense.");
+    const bytes = await getReceiptObject(receipt);
     const safeName = receipt.fileName.replace(/["\\\r\n]/g, "_");
-    return new Response(new Uint8Array(receipt.data), { status: 200, headers: {
+    return new Response(new Uint8Array(bytes), { status: 200, headers: {
       ...Object.fromEntries(corsHeaders(request).entries()),
       "Content-Type": receipt.contentType,
       "Content-Disposition": `attachment; filename="${safeName}"`,
-      "Content-Length": String(receipt.data.length),
+      "Content-Length": String(bytes.length),
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, no-store",
       "X-Receipt-SHA256": receipt.sha256,
