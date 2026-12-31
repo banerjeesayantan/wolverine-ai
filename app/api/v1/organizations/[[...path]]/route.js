@@ -166,7 +166,7 @@ const encodeListCursor = (item) => Buffer.from(JSON.stringify({
 const parseListLimit = (query, defaultValue = 50) => {
   const raw = query.get("limit");
   const limit = raw === null ? defaultValue : Number(raw);
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100 || (raw !== null && !/^\\d+$/.test(raw))) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100 || (raw !== null && !/^\d+$/.test(raw))) {
     throw new ApiError(400, "INVALID_PAGE_SIZE", "Page size must be an integer between 1 and 100.");
   }
   return limit;
