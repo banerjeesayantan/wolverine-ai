@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   updateStep: vi.fn(),
   updateExpense: vi.fn(),
   createEvent: vi.fn(),
+  upsertNotification: vi.fn(),
   transaction: vi.fn(),
 }));
 
@@ -21,6 +22,7 @@ vi.mock("@/lib/prisma", () => ({
     expenseEvent: { findUnique: mocks.findEvent },
     corporateApprovalAssignment: { findFirst: mocks.findAssignment },
     corporateExpenseApprovalStep: { findFirst: mocks.findStep },
+    corporateNotification: { upsert: mocks.upsertNotification },
     $transaction: mocks.transaction,
   },
 }));
@@ -47,6 +49,7 @@ describe("corporate multi-stage approval decisions", () => {
     mocks.findAssignment.mockResolvedValue(null);
     mocks.findStep
       .mockResolvedValueOnce({ id: "step-1", sequence: 1, requiredRole: "APPROVER" })
+      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ id: "step-2", sequence: 2, requiredRole: "FINANCE_MANAGER" });
     mocks.updateStep.mockResolvedValue({ id: "step-1", status: "APPROVED" });
     mocks.updateExpense.mockResolvedValue({ count: 1 });
@@ -56,7 +59,7 @@ describe("corporate multi-stage approval decisions", () => {
     const expense = {
       id: expenseId,
       organizationId,
-      employeeId: user.id,
+      employeeId: "employee-staged-review",
       departmentId: "dept-a",
       amountMinor: 12500n,
       currency: "USD",
@@ -71,7 +74,7 @@ describe("corporate multi-stage approval decisions", () => {
       policyVersion: 0,
       policyFlags: [],
       department: { id: "dept-a", name: "Operations" },
-      employee: { id: user.id, name: "Approver", email: user.email },
+      employee: { id: "employee-staged-review", name: "Expense submitter", email: "employee@example.test" },
       vendor: null,
       approvalAssignments: [],
       approvalSteps: [
@@ -80,6 +83,7 @@ describe("corporate multi-stage approval decisions", () => {
       ],
     };
     mocks.findExpense.mockResolvedValue(expense);
+    mocks.upsertNotification.mockResolvedValue({ id: "notification-1", emailStatus: "SENT" });
     mocks.transaction.mockImplementation(async (callback) => callback({
       expense: { findFirst: mocks.findExpense, updateMany: mocks.updateExpense },
       expenseEvent: { findUnique: mocks.findEvent, create: mocks.createEvent },
