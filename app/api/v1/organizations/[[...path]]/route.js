@@ -345,11 +345,9 @@ async function route(request, path) {
       const existingRevision = await tx.budgetRevision.findUnique({
         where: { budgetPlanId_version: { budgetPlanId: plan.id, version: 1 } },
       });
-      const sameRequest = plan.name === data.name && plan.fiscalYear === data.fiscalYear &&
-        plan.periodStart.getTime() === data.periodStart.getTime() &&
-        plan.periodEnd.getTime() === data.periodEnd.getTime() &&
-        plan.currency === currency && plan.totalMinor === BigInt(data.totalMinor) &&
-        JSON.stringify(stableJson(existingRevision?.allocations ?? null)) === JSON.stringify(stableJson(allocations));
+      const expectedSnapshot = { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, allocations };
+      const sameRequest = existingRevision?.action === "CREATE" &&
+        JSON.stringify(stableJson(existingRevision.snapshot)) === JSON.stringify(stableJson(expectedSnapshot));
       if (existingRevision) {
         if (!sameRequest) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different budget.");
         return tx.budgetPlan.findUnique({ where: { id: plan.id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
@@ -362,7 +360,7 @@ async function route(request, path) {
           budgetPlanId: plan.id, version: 1, totalMinor: BigInt(data.totalMinor),
           allocations,
           snapshot: { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, allocations },
-          reason: "Initial budget plan", actorId: user.id, idempotencyKey,
+          action: "CREATE", reason: "Initial budget plan", actorId: user.id, idempotencyKey,
         },
       });
       return tx.budgetPlan.findUnique({ where: { id: plan.id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
@@ -392,7 +390,7 @@ async function route(request, path) {
       if (current.revisions.length) {
         const prior = current.revisions[0];
         const expectedSnapshot = { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, allocations };
-        const same = prior.reason === data.reason && prior.version === data.expectedVersion + 1 &&
+        const same = prior.action === "REVISE" && prior.reason === data.reason && prior.version === data.expectedVersion + 1 &&
           JSON.stringify(stableJson(prior.snapshot)) === JSON.stringify(stableJson(expectedSnapshot));
         if (!same) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different budget revision.");
         return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
@@ -416,7 +414,7 @@ async function route(request, path) {
           budgetPlanId: id, version: nextVersion, totalMinor: BigInt(data.totalMinor),
           allocations,
           snapshot: { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, allocations },
-          reason: data.reason, actorId: user.id, idempotencyKey,
+          action: "REVISE", reason: data.reason, actorId: user.id, idempotencyKey,
         },
       });
       return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
@@ -435,7 +433,7 @@ async function route(request, path) {
       if (!current) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
       if (current.revisions.length) {
         const prior = current.revisions[0];
-        if (prior.reason !== body.reason || prior.version !== body.expectedVersion + 1) {
+        if (prior.action !== "ACTIVATE" || prior.reason !== body.reason || prior.version !== body.expectedVersion + 1) {
           throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different budget action.");
         }
         return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
@@ -475,7 +473,7 @@ async function route(request, path) {
       if (!current) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
       if (current.revisions.length) {
         const prior = current.revisions[0];
-        if (prior.reason !== body.reason || prior.version !== body.expectedVersion + 1) {
+        if (prior.action !== "CLOSE" || prior.reason !== body.reason || prior.version !== body.expectedVersion + 1) {
           throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different budget action.");
         }
         return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
@@ -492,7 +490,7 @@ async function route(request, path) {
         data: {
           budgetPlanId: id, version: nextVersion, totalMinor: current.totalMinor, allocations,
           snapshot: { name: current.name, fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: Number(current.totalMinor), allocations, status: "CLOSED" },
-          reason: body.reason, actorId: user.id, idempotencyKey,
+          action: "CLOSE", reason: body.reason, actorId: user.id, idempotencyKey,
         },
       });
       return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
@@ -561,7 +559,7 @@ async function route(request, path) {
     });
     if (!plan) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
     return { data: { ...budgetPlanDto({ ...plan, revisions: plan.revisions.slice(0,1) }), revisions: plan.revisions.map((revision) => ({
-      version: revision.version, totalMinor: Number(revision.totalMinor), allocations: revision.allocations,
+      version: revision.version, action: revision.action, totalMinor: Number(revision.totalMinor), allocations: revision.allocations,
       snapshot: revision.snapshot, reason: revision.reason, actorId: revision.actorId, createdAt: revision.createdAt,
     })) } };
   }
