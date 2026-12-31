@@ -30,6 +30,7 @@ model User {
   createdCorporateExpensePolicies CorporateExpensePolicy[] @relation("CorporateExpensePolicyCreatedBy")
   updatedCorporateExpensePolicies CorporateExpensePolicy[] @relation("CorporateExpensePolicyUpdatedBy")
   submittedExpenses Expense[] @relation("ExpenseEmployee")
+  uploadedCorporateReceipts CorporateExpenseReceipt[] @relation("CorporateReceiptUploader")
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -357,6 +358,7 @@ model Expense {
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
   events          ExpenseEvent[]
+  receipt         CorporateExpenseReceipt?
 
   @@unique([organizationId, idempotencyKey])
 }
@@ -477,4 +479,24 @@ model BudgetRevision {
   @@unique([budgetPlanId, idempotencyKey])
   @@index([budgetPlanId, createdAt])
   @@map("corporate_budget_revisions")
+}
+
+
+model CorporateExpenseReceipt {
+  id             String   @id @default(uuid())
+  organizationId String
+  expenseId      String   @unique
+  expense        Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  uploadedById   String
+  uploadedBy     User     @relation("CorporateReceiptUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  fileName       String
+  contentType    String
+  sizeBytes      Int
+  sha256         String
+  data           Bytes
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId, createdAt])
+  @@map("corporate_expense_receipts")
 }
