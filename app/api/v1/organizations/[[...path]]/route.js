@@ -242,6 +242,7 @@ function expenseDto(e) {
     ...rest,
     employeeId: e.employeeId,
     vendor: vendor ? { id: vendor.id, code: vendor.code, name: vendor.name, status: vendor.status } : null,
+    approvalStages: (approvalSteps || []).map((step) => ({ sequence: step.sequence, label: step.label, requiredRole: step.requiredRole, status: step.status, decision: step.decision, reason: step.reason, decidedById: step.decidedById, decidedAt: step.decidedAt })),
     amountMinor: minorDto(e.amountMinor),
     receipt: e.receipt ? { state: "available", fileId: e.receipt.id, fileName: e.receipt.fileName, contentType: e.receipt.contentType, sizeBytes: e.receipt.sizeBytes, uploadedAt: e.receipt.createdAt } : { state: "missing", fileId: null, fileName: null, contentType: null, sizeBytes: null },
     policyVersion: e.policyVersion ?? 0,
@@ -696,6 +697,19 @@ async function route(request, path) {
   if (write && resource === "policies" && id === "approvals") {
     if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage approval policies.");
     const data = approvalPolicyInput.parse(await request.json());
+    const eligibleRoles = [...new Set(data.stages.map((stage) => stage.requiredRole))];
+    for (const requiredRole of eligibleRoles) {
+      const eligible = await db.organizationMember.findFirst({
+        where: {
+          organizationId, status: "ACTIVE",
+          role: { in: requiredRole === "APPROVER"
+            ? ["APPROVER", "FINANCE_MANAGER", "OWNER", "ADMIN"]
+            : ["FINANCE_MANAGER", "OWNER", "ADMIN"] },
+        },
+        select: { userId: true },
+      });
+      if (!eligible) throw new ApiError(422, "APPROVAL_ROLE_UNSTAFFED", `No active member can satisfy the ${requiredRole} approval stage.`);
+    }
     const current = await db.corporateApprovalPolicy.findUnique({ where: { organizationId } });
     if ((current?.version ?? 0) !== data.expectedVersion) throw new ApiError(409, "VERSION_CONFLICT", "The approval policy changed. Refresh before saving.");
     const saved = await db.$transaction(async (tx) => {
