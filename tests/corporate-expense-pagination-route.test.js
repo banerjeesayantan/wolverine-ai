@@ -149,4 +149,31 @@ describe("corporate expense cursor pagination", () => {
     expect(await response.json()).toMatchObject({ error: { code: "INVALID_PAGE_SIZE" } });
     expect(mocks.findExpenses).not.toHaveBeenCalled();
   });
+  it("rejects department money values that cannot be represented exactly as API integers", async () => {
+    mocks.findDepartments.mockResolvedValue([{
+      id: "dept-a", name: "Engineering", budgetMinor: BigInt(Number.MAX_SAFE_INTEGER) + 1n,
+    }]);
+    const response = await GET(
+      new Request(`http://localhost/api/v1/organizations/${organizationId}/departments`),
+      { params: Promise.resolve({ path: [organizationId, "departments"] }) },
+    );
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: { code: "AMOUNT_OUT_OF_RANGE" } });
+  });
+
+  it("rejects overview expense amounts that would lose integer precision", async () => {
+    mocks.findExpenses.mockResolvedValue([{
+      ...expense("expense-large"),
+      amountMinor: BigInt(Number.MAX_SAFE_INTEGER) + 1n,
+    }]);
+    const response = await GET(
+      new Request(`http://localhost/api/v1/organizations/${organizationId}/overview`),
+      { params: Promise.resolve({ path: [organizationId, "overview"] }) },
+    );
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: { code: "AMOUNT_OUT_OF_RANGE" } });
+  });
+
 });
