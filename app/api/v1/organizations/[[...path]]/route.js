@@ -320,7 +320,7 @@ async function review(request, user, organizationId, expenseId, role) {
       });
       if (!count) throw new ApiError(409, "VERSION_CONFLICT", "This record changed. Refresh and try again.");
       event = await tx.expenseEvent.create({ data: { expenseId, actorId: user.id, decision: body.decision, reason: body.reason, idempotencyKey: key } });
-      if (assignment && resultingStatus !== "in_review") await tx.corporateApprovalAssignment.update({ where: { id: assignment.id }, data: { status: "COMPLETED" } });
+      if (assignment) await tx.corporateApprovalAssignment.update({ where: { id: assignment.id }, data: { status: "COMPLETED" } });
     }
     const expense = await tx.expense.findFirst({ where, include });
     return { expense, event };
