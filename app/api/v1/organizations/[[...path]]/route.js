@@ -1041,7 +1041,12 @@ async function route(request, path) {
       const target = await tx.organizationMember.findFirst({ where: { id, organizationId } });
       if (!target || target.role === "OWNER") throw new ApiError(404, "NOT_FOUND", "Editable organization member not found.");
       if (target.role === data.role) return target;
-      const member = await tx.organizationMember.update({ where: { id }, data: { role: data.role } });
+      const changed = await tx.organizationMember.updateMany({
+        where: { id, organizationId, role: target.role },
+        data: { role: data.role },
+      });
+      if (changed.count !== 1) throw new ApiError(409, "MEMBER_CHANGED_CONCURRENTLY", "The member changed while this update was being applied. Refresh and try again.");
+      const member = await tx.organizationMember.findFirst({ where: { id, organizationId } });
       await tx.corporateMembershipEvent.create({
         data: {
           organizationId, actorId: user.id, targetUserId: target.userId,
@@ -1054,6 +1059,32 @@ async function route(request, path) {
     return { data: { id: updated.id, role: updated.role, status: updated.status } };
   }
 
+  if (write && resource === "members" && id && action === "reactivate") {
+    if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage members.");
+    const updated = await db.$transaction(async (tx) => {
+      const target = await tx.organizationMember.findFirst({ where: { id, organizationId } });
+      if (!target || target.role === "OWNER") throw new ApiError(404, "NOT_FOUND", "Reactivatable organization member not found.");
+      if (target.status !== "SUSPENDED") {
+        throw new ApiError(409, "MEMBER_NOT_SUSPENDED", "Only a suspended organization member can be reactivated.");
+      }
+      const changed = await tx.organizationMember.updateMany({
+        where: { id, organizationId, status: "SUSPENDED" },
+        data: { status: "ACTIVE" },
+      });
+      if (changed.count !== 1) throw new ApiError(409, "MEMBER_CHANGED_CONCURRENTLY", "The member status changed while reactivation was being applied. Refresh and try again.");
+      const member = await tx.organizationMember.findFirst({ where: { id, organizationId } });
+      await tx.corporateMembershipEvent.create({
+        data: {
+          organizationId, actorId: user.id, targetUserId: target.userId,
+          action: "MEMBER_REACTIVATED",
+          snapshot: { role: member.role, previousStatus: target.status, status: member.status },
+        },
+      });
+      return member;
+    });
+    return { data: { id: updated.id, status: updated.status } };
+  }
+
   if (write && resource === "members" && id && action === "suspend") {
     if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage members.");
     const updated = await db.$transaction(async (tx) => {
@@ -1061,7 +1092,12 @@ async function route(request, path) {
       if (!target || target.role === "OWNER") throw new ApiError(404, "NOT_FOUND", "Suspendable organization member not found.");
       if (target.userId === user.id) throw new ApiError(409, "SELF_SUSPENSION_BLOCKED", "You cannot suspend your own organization access.");
       if (target.status === "SUSPENDED") return target;
-      const member = await tx.organizationMember.update({ where: { id }, data: { status: "SUSPENDED" } });
+      const changed = await tx.organizationMember.updateMany({
+        where: { id, organizationId, status: target.status },
+        data: { status: "SUSPENDED" },
+      });
+      if (changed.count !== 1) throw new ApiError(409, "MEMBER_CHANGED_CONCURRENTLY", "The member status changed while this update was being applied. Refresh and try again.");
+      const member = await tx.organizationMember.findFirst({ where: { id, organizationId } });
       await tx.corporateMembershipEvent.create({
         data: {
           organizationId, actorId: user.id, targetUserId: target.userId,
