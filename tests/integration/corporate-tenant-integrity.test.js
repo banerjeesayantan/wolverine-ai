@@ -12,7 +12,7 @@ async function fixture(run) {
     orgA: randomUUID(), orgB: randomUUID(),
     memberA: randomUUID(), memberB: randomUUID(),
     deptA: randomUUID(), deptA2: randomUUID(), deptB: randomUUID(),
-    budgetA: randomUUID(), projectA: randomUUID(),
+    budgetA: randomUUID(), projectA: randomUUID(), vendorA: randomUUID(), vendorB: randomUUID(),
   };
   try {
     await client.query("BEGIN");
@@ -151,6 +151,69 @@ describe("corporate tenant integrity constraints", () => {
         [randomUUID(), ids.orgA, ids.userB],
         "expense_policy_actor_same_organization",
       );
+    });
+  });
+
+  it("enforces vendor actor and expense vendor tenant boundaries", async () => {
+    await fixture(async (client, ids) => {
+      for (const [vendorId, organizationId, actorId, suffix] of [
+        [ids.vendorA, ids.orgA, ids.userA, "A"],
+        [ids.vendorB, ids.orgB, ids.userB, "B"],
+      ]) {
+        await client.query(
+          'INSERT INTO "corporate_vendors" ("id","organizationId","code","name","category","paymentTermsDays","defaultCurrency","idempotencyKey","createdById","updatedById","updatedAt") VALUES ($1,$2,$3,$4,$5,30,\'USD\',$6,$7,$7,NOW())',
+          [vendorId, organizationId, `VENDOR-${suffix}`, `Vendor ${suffix}`, "Professional Services", randomUUID(), actorId],
+        );
+      }
+      await client.query("SAVEPOINT vendor_actor_tenant_check");
+      try {
+        await client.query(
+          'INSERT INTO "corporate_vendors" ("id","organizationId","code","name","category","paymentTermsDays","defaultCurrency","idempotencyKey","createdById","updatedById","updatedAt") VALUES ($1,$2,$3,$4,$5,30,\'USD\',$6,$7,$7,NOW())',
+          [randomUUID(), ids.orgA, "BAD-OWNER", "Bad Vendor", "Services", randomUUID(), ids.userB],
+        );
+        throw new Error("Expected vendor tenant guard to reject cross-tenant actors");
+      } catch (error) {
+        if (error.message?.startsWith("Expected vendor tenant")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/active members of the same organization/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT vendor_actor_tenant_check");
+        await client.query("RELEASE SAVEPOINT vendor_actor_tenant_check");
+      }
+
+      await client.query("SAVEPOINT expense_vendor_tenant_check");
+      try {
+        await client.query(
+          'INSERT INTO "Expense" ("id","organizationId","departmentId","vendorId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,$5,\'Vendor B\',\'Services\',\'Cross-tenant vendor\',NOW(),\'USD\',1000,$6,NOW())',
+          [randomUUID(), ids.orgA, ids.deptA, ids.vendorB, ids.userA, randomUUID()],
+        );
+        throw new Error("Expected expense vendor guard to reject cross-tenant vendor");
+      } catch (error) {
+        if (error.message?.startsWith("Expected expense vendor")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/active and belong to the same organization/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT expense_vendor_tenant_check");
+        await client.query("RELEASE SAVEPOINT expense_vendor_tenant_check");
+      }
+
+      const eventId = randomUUID();
+      await client.query(
+        'INSERT INTO "corporate_vendor_events" ("id","vendorId","actorId","action","reason","version","snapshot","idempotencyKey") VALUES ($1,$2,$3,\'CREATE\',\'Vendor created\',1,\'{"status":"ACTIVE"}\'::jsonb,$4)',
+        [eventId, ids.vendorA, ids.userA, randomUUID()],
+      );
+      await client.query("SAVEPOINT vendor_event_immutable_check");
+      try {
+        await client.query('UPDATE "corporate_vendor_events" SET "reason"=\'tampered\' WHERE "id"=$1', [eventId]);
+        throw new Error("Expected vendor event immutability trigger to reject mutation");
+      } catch (error) {
+        if (error.message?.startsWith("Expected vendor event")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/immutable/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT vendor_event_immutable_check");
+        await client.query("RELEASE SAVEPOINT vendor_event_immutable_check");
+      }
     });
   });
 
