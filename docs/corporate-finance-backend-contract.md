@@ -119,7 +119,7 @@ Do not add speculative columns to the legacy personal-finance tables to represen
 ## Expense policy API
 
 - `GET /api/v1/organizations/:organizationId/policies/expenses` returns the current policy or an explicit version-zero default.
-- `POST /api/v1/organizations/:organizationId/policies/expenses` creates or updates the policy using `expectedVersion` (zero for first creation); stale versions return `409 VERSION_CONFLICT`.
+- `POST /api/v1/organizations/:organizationId/policies/expenses` creates or updates the policy using `expectedVersion` (zero for first creation); stale versions return `409 VERSION_CONFLICT`. PostgreSQL also enforces that both policy actors are active members of the same organization.
 - Policy fields: `maxExpenseMinor` (nullable integer minor units) and `allowedCategories` (empty means unrestricted). OWNER, ADMIN, and FINANCE_MANAGER roles may manage policies.
 - Expense submission evaluates the current policy and stores an immutable `policyVersion` plus structured `policyFlags` snapshot on the expense. An amount above the configured maximum or a category outside the allowlist is flagged for reviewer attention; it is not silently rejected or auto-approved. Later policy edits do not rewrite historical evaluations.
 
