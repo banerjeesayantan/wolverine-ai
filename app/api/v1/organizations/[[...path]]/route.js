@@ -1576,7 +1576,7 @@ async function route(request, path) {
   }
   if (write && resource === "approvals" && action === "decision") {
     if (!canDecideExpenses(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot decide approvals.");
-    const { expense, event } = await review(request, user, organizationId, id);
+    const { expense, event } = await review(request, user, organizationId, id, role);
     if (expense.employeeId !== user.id) {
       await createCorporateNotification({
         organizationId, recipientId: expense.employeeId, actorId: user.id,
