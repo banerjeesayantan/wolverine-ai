@@ -200,6 +200,7 @@ async function deliverCorporateNotification(notificationId) {
       include: { recipient: { select: { email: true } } },
     });
     if (!notification || notification.emailStatus === "SENT") return null;
+    if (notification.emailStatus === "PENDING" && notification.emailAttempts > 0 && Date.now() - notification.updatedAt.getTime() < 10 * 60 * 1000) return null;
     const attempt = notification.emailAttempts + 1;
     await tx.corporateNotification.update({
       where: { id: notificationId },
