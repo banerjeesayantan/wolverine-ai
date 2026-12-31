@@ -316,4 +316,17 @@ describe("corporate reporting route authorization and period validation", () => 
     expect(await response.json()).toMatchObject({ error: { code: "INVALID_REPORT_PERIOD" } });
     expect(mocks.findExpenses).not.toHaveBeenCalled();
   });
+
+  it("rejects exports above the synchronous row limit", async () => {
+    mocks.findExpenses.mockResolvedValue(Array.from({ length: 10001 }, (_, index) => ({ id: `expense-${index}` })));
+    const exportContext = { params: Promise.resolve({ path: [organizationId, "reports", "expenses", "export.csv"] }) };
+    const response = await GET(
+      new Request(`http://localhost/api/v1/organizations/${organizationId}/reports/expenses/export.csv?from=2026-01-01&to=2026-01-31`),
+      exportContext,
+    );
+
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ error: { code: "EXPORT_TOO_LARGE" } });
+    expect(mocks.findExpenses).toHaveBeenCalledWith(expect.objectContaining({ take: 10001 }));
+  });
 });
