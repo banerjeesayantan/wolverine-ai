@@ -375,6 +375,8 @@ async function route(request, path) {
   const where = { organizationId };
   const currency = organization.currency;
   const query = new URL(request.url).searchParams;
+  const q = query.get("q")?.toLowerCase();
+  const status = query.get("status");
 
   if (resource === "reports" && id === "expenses" && action === "export.csv" && !write) {
     if (!["OWNER", "ADMIN", "FINANCE_MANAGER"].includes(role)) {
@@ -1516,9 +1518,10 @@ async function route(request, path) {
       else listWhere.status = status;
     }
     if (isExpenseList && q) {
-      listWhere.OR = ["id", "merchant", "category", "businessPurpose"].map((field) => ({
-        [field]: { contains: q, mode: "insensitive" },
-      }));
+      listWhere.OR = [
+        ...["id", "merchant", "category", "businessPurpose"].map((field) => ({ [field]: { contains: q, mode: "insensitive" } })),
+        { department: { is: { name: { contains: q, mode: "insensitive" } } } },
+      ];
     }
     const cursorRecord = isExpenseList && cursor
       ? await db.expense.findFirst({ where: { id: cursor, organizationId }, select: { id: true } })
@@ -1554,8 +1557,6 @@ async function route(request, path) {
   }
   const meta = { currency, asOf: new Date() };
   const page = (value) => value;
-  const q = query.get("q")?.toLowerCase();
-  const status = query.get("status");
   const matches = (e, shown) =>
     (!status || status === "all" || (resource === "approvals" && status === "pending" ? ["pending", "in_review"].includes(e.status) : resource === "approvals" && status === "changes_requested" ? e.status === "flagged" : shown === status)) &&
     (!query.get("departmentId") || e.departmentId === query.get("departmentId")) &&
