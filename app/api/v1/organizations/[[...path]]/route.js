@@ -614,6 +614,14 @@ async function route(request, path) {
   if (write && resource === "projects" && id && action === "status") {
     if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot change project status.");
     const { status, expectedVersion } = projectStatusInput.parse(await request.json());
+    const current = await db.corporateProject.findFirst({ where: { id, organizationId }, select: { id: true, status: true, version: true } });
+    if (!current) throw new ApiError(404, "NOT_FOUND", "Project not found.");
+    const transitions = { PLANNED: ["ACTIVE", "CANCELLED"], ACTIVE: ["ON_HOLD", "COMPLETED", "CANCELLED"], ON_HOLD: ["ACTIVE", "CANCELLED"], COMPLETED: [], CANCELLED: [] };
+    if (!transitions[current.status].includes(status)) throw new ApiError(409, "INVALID_PROJECT_STATE", "This project status transition is not allowed.");
+    if (["COMPLETED", "CANCELLED"].includes(status)) {
+      const activeBudget = await db.corporateProjectBudget.findFirst({ where: { projectId: id, organizationId, status: "ACTIVE" }, select: { id: true } });
+      if (activeBudget) throw new ApiError(409, "ACTIVE_PROJECT_BUDGET", "Close active project budgets before completing or cancelling the project.");
+    }
     const project = await db.corporateProject.updateMany({ where: { id, organizationId, version: expectedVersion }, data: { status, version: { increment: 1 } } });
     if (!project.count) {
       const exists = await db.corporateProject.findFirst({ where: { id, organizationId }, select: { id: true } });
@@ -636,6 +644,7 @@ async function route(request, path) {
     if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "Project not found in this organization.");
     if (project.status === "CANCELLED") throw new ApiError(409, "PROJECT_CANCELLED", "A cancelled project cannot receive a budget.");
     const result = await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${project.id + ":" + data.fiscalYear}))`;
       const replay = await tx.corporateProjectBudget.findUnique({ where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } });
       if (replay) {
         if (replay.projectId !== project.id || replay.fiscalYear !== data.fiscalYear || replay.totalMinor !== BigInt(data.totalMinor) || replay.periodStart.getTime() !== data.periodStart.getTime() || replay.periodEnd.getTime() !== data.periodEnd.getTime()) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different project budget.");
@@ -692,6 +701,8 @@ async function route(request, path) {
       if (action === "activate" && current.status !== "DRAFT") throw new ApiError(409, "INVALID_PROJECT_BUDGET_STATE", "Only draft project budgets can be activated.");
       if (action === "close" && current.status !== "ACTIVE") throw new ApiError(409, "INVALID_PROJECT_BUDGET_STATE", "Only active project budgets can be closed.");
       if (action === "activate") {
+        const project = await tx.corporateProject.findFirst({ where: { id: current.projectId, organizationId }, select: { status: true } });
+        if (!project || ["COMPLETED", "CANCELLED"].includes(project.status)) throw new ApiError(409, "PROJECT_NOT_OPEN", "Only planned, active, or on-hold projects can activate a budget.");
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${current.projectId}))`;
         const overlap = await tx.corporateProjectBudget.findFirst({ where: { projectId: current.projectId, status: "ACTIVE", id: { not: id }, periodStart: { lte: current.periodEnd }, periodEnd: { gte: current.periodStart } }, select: { id: true } });
         if (overlap) throw new ApiError(409, "ACTIVE_PROJECT_BUDGET_OVERLAP", "An active project budget already overlaps this period.");
