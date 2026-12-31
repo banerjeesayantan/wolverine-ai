@@ -140,6 +140,37 @@ const minorDto = (value) => {
   }
 };
 
+const parseListCursor = (value) => {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
+    const createdAt = new Date(parsed.createdAt);
+    if (!parsed.id || typeof parsed.id !== "string" || parsed.id.length > 128 ||
+      Number.isNaN(createdAt.getTime()) || createdAt.toISOString() !== parsed.createdAt) {
+      throw new Error("invalid cursor");
+    }
+    return { id: parsed.id, createdAt };
+  } catch {
+    throw new ApiError(400, "INVALID_CURSOR", "The list cursor is invalid.");
+  }
+};
+const listCursorWhere = (cursor) => cursor ? ({
+  OR: [
+    { createdAt: { lt: cursor.createdAt } },
+    { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+  ],
+}) : {};
+const encodeListCursor = (item) => Buffer.from(JSON.stringify({
+  id: item.id, createdAt: item.createdAt.toISOString(),
+})).toString("base64url");
+const parseListLimit = (query, defaultValue = 50) => {
+  const raw = query.get("limit");
+  const limit = raw === null ? defaultValue : Number(raw);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100 || (raw !== null && !/^\\d+$/.test(raw))) {
+    throw new ApiError(400, "INVALID_PAGE_SIZE", "Page size must be an integer between 1 and 100.");
+  }
+  return limit;
+};
 function budgetPlanDto(plan) {
   return {
     id: plan.id, organizationId: plan.organizationId, name: plan.name,
@@ -943,26 +974,42 @@ async function route(request, path) {
   }
 
   if (resource === "members" && !write) {
-    const members = await db.organizationMember.findMany({
-      where: { organizationId },
+    const limit = parseListLimit(query);
+    const cursor = parseListCursor(query.get("cursor"));
+    const rows = await db.organizationMember.findMany({
+      where: { organizationId, ...listCursorWhere(cursor) },
       include: { user: { select: { id: true, name: true, email: true, imageUrl: true } } },
-      orderBy: [{ role: "asc" }, { createdAt: "asc" }],
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: limit + 1,
     });
-    return { data: members.map((member) => ({
-      id: member.id, userId: member.userId, name: member.user.name, email: member.user.email,
-      imageUrl: member.user.imageUrl, role: member.role, status: member.status,
-      joinedAt: member.joinedAt, createdAt: member.createdAt,
-    })) };
+    const hasMore = rows.length > limit;
+    const members = rows.slice(0, limit);
+    return {
+      data: members.map((member) => ({
+        id: member.id, userId: member.userId, name: member.user.name, email: member.user.email,
+        imageUrl: member.user.imageUrl, role: member.role, status: member.status,
+        joinedAt: member.joinedAt, createdAt: member.createdAt,
+      })),
+      page: { limit, hasMore, nextCursor: hasMore ? encodeListCursor(members[members.length - 1]) : null },
+    };
   }
 
   if (resource === "invitations" && !write) {
     if (!canManageMembers(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot view invitations.");
-    const invitations = await db.organizationInvitation.findMany({
-      where: { organizationId },
-      orderBy: { createdAt: "desc" },
+    const limit = parseListLimit(query);
+    const cursor = parseListCursor(query.get("cursor"));
+    const rows = await db.organizationInvitation.findMany({
+      where: { organizationId, ...listCursorWhere(cursor) },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: limit + 1,
       select: { id: true, email: true, role: true, expiresAt: true, acceptedAt: true, revokedAt: true, createdAt: true },
     });
-    return { data: invitations };
+    const hasMore = rows.length > limit;
+    const invitations = rows.slice(0, limit);
+    return {
+      data: invitations,
+      page: { limit, hasMore, nextCursor: hasMore ? encodeListCursor(invitations[invitations.length - 1]) : null },
+    };
   }
 
   if (write && resource === "invitations" && !id) {
