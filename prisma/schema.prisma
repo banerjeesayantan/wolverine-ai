@@ -444,6 +444,7 @@ model BudgetRevision {
   version        Int
   totalMinor     BigInt
   allocations    Json
+  snapshot       Json
   reason         String
   actorId        String
   idempotencyKey String
