@@ -51,7 +51,7 @@ flowchart LR
 
 The corporate frontend is a separate product surface and must not read the personal-finance UI's server actions directly. Its requests enter through `app/api/v1/organizations/`, authenticate a Clerk bearer token with `lib/auth/require-api-user.js`, enforce tenant access, validate input, and call corporate domain services. Corporate records belong to an organization; they must not be inferred from the signed-in user's personal accounts or transactions.
 
-The current API is an initial vertical slice for organization discovery, overview, departments, expenses, and expense approval decisions. It currently provides one owner-scoped workspace per user. Membership, invitations, roles, project budgets, vendors, notifications, organization settings, and corporate reporting are not yet implemented. The exact contract and phased domain plan live in [corporate-finance-backend-contract.md](corporate-finance-backend-contract.md).
+The corporate API now includes organization membership and invitations, role-based access, departments, expenses and single-reviewer approvals, corporate and project budgets, expense policies and receipts, vendor management, notifications, organization settings, a secret-free integration request registry, and read-only corporate reporting. Its detailed endpoint contract, implemented limitations, release gates, and frontend mapping live in [corporate-finance-backend-contract.md](corporate-finance-backend-contract.md).
 
 Keep the two bounded contexts separate:
 - Existing personal-finance services remain under their current `services/` and `actions/` paths.
