@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   findMembership: vi.fn(),
+  findStageMembers: vi.fn(),
   requireApiUser: vi.fn(),
   enforceRateLimit: vi.fn(),
   findExpense: vi.fn(),
@@ -17,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/prisma", () => ({
   db: {
-    organizationMember: { findFirst: mocks.findMembership },
+    organizationMember: { findFirst: mocks.findMembership, findMany: mocks.findStageMembers },
     expense: { findFirst: mocks.findExpense },
     expenseEvent: { findUnique: mocks.findEvent },
     corporateApprovalAssignment: { findFirst: mocks.findAssignment },
@@ -41,6 +42,7 @@ describe("corporate multi-stage approval decisions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireApiUser.mockResolvedValue({ user, clerkUserId: "clerk-staged-review" });
+    mocks.findStageMembers.mockResolvedValue([{ userId: "finance-reviewer" }]);
     mocks.findMembership.mockResolvedValue({
       role: "APPROVER",
       organization: { id: organizationId, currency: "USD", timezone: "UTC" },
