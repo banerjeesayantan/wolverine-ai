@@ -479,6 +479,9 @@ async function route(request, path) {
         return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
       }
       if (current.status !== "DRAFT") throw new ApiError(409, "INVALID_BUDGET_STATE", "Only draft budgets can be activated.");
+      // Serialize activation checks per organization so concurrent requests cannot
+      // both observe an empty overlap window and activate competing plans.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
       const overlappingActivePlan = await tx.budgetPlan.findFirst({
         where: {
           organizationId, id: { not: id }, status: "ACTIVE",
@@ -590,10 +593,14 @@ async function route(request, path) {
   }
   if (write) throw new ApiError(404, "NOT_FOUND", "Unknown endpoint.");
 
-  const [departments, expenses] = await Promise.all([
-    db.department.findMany({ where, orderBy: { name: "asc" } }),
-    db.expense.findMany({ where, include: { department: true, employee: true }, orderBy: { createdAt: "desc" } }),
-  ]);
+  let departments = [];
+  let expenses = [];
+  if (["departments", "expenses", "approvals", "overview"].includes(resource)) {
+    [departments, expenses] = await Promise.all([
+      db.department.findMany({ where, orderBy: { name: "asc" } }),
+      db.expense.findMany({ where, include: { department: true, employee: true }, orderBy: { createdAt: "desc" } }),
+    ]);
+  }
   const meta = { currency, asOf: new Date() };
   const page = (list) => ({ nextCursor: null, total: list.length });
   const q = query.get("q")?.toLowerCase();
