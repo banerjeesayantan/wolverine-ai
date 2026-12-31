@@ -12,7 +12,7 @@ async function fixture(run) {
     orgA: randomUUID(), orgB: randomUUID(),
     memberA: randomUUID(), memberB: randomUUID(),
     deptA: randomUUID(), deptB: randomUUID(),
-    budgetA: randomUUID(),
+    budgetA: randomUUID(), projectA: randomUUID(),
   };
   try {
     await client.query("BEGIN");
@@ -151,6 +151,64 @@ describe("corporate tenant integrity constraints", () => {
         [randomUUID(), ids.orgA, ids.userB],
         "expense_policy_actor_same_organization",
       );
+    });
+  });
+
+  it("enforces project department and owner tenant boundaries", async () => {
+    await fixture(async (client, ids) => {
+      await client.query(
+        'INSERT INTO "corporate_projects" ("id","organizationId","departmentId","ownerId","code","name","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,NOW())',
+        [ids.projectA, ids.orgA, ids.deptA, ids.userA, "PROJ-A", "Tenant A Project"],
+      );
+      await client.query("SAVEPOINT project_tenant_check");
+      try {
+        await client.query(
+          'INSERT INTO "corporate_projects" ("id","organizationId","departmentId","ownerId","code","name","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,NOW())',
+          [randomUUID(), ids.orgA, ids.deptB, ids.userA, "CROSS-DEPT", "Invalid project"],
+        );
+        throw new Error("Expected project tenant guard to reject a foreign department");
+      } catch (error) {
+        if (error.message?.startsWith("Expected project tenant")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/same organization/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT project_tenant_check");
+        await client.query("RELEASE SAVEPOINT project_tenant_check");
+      }
+    });
+  });
+
+  it("enforces project budget and expense project tenant boundaries", async () => {
+    await fixture(async (client, ids) => {
+      await client.query(
+        'INSERT INTO "corporate_projects" ("id","organizationId","departmentId","ownerId","code","name","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,NOW())',
+        [ids.projectA, ids.orgA, ids.deptA, ids.userA, "PROJ-B", "Project Budget Test"],
+      );
+      const budgetId = randomUUID();
+      await client.query(
+        'INSERT INTO "corporate_project_budgets" ("id","organizationId","projectId","fiscalYear","periodStart","periodEnd","currency","totalMinor","idempotencyKey","createdById","updatedAt") VALUES ($1,$2,$3,2027,NOW()-INTERVAL \'1 day\',NOW()+INTERVAL \'1 year\',\'USD\',50000,$4,$5,NOW())',
+        [budgetId, ids.orgA, ids.projectA, randomUUID(), ids.userA],
+      );
+      const expenseId = randomUUID();
+      await client.query(
+        'INSERT INTO "Expense" ("id","organizationId","departmentId","projectId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,$5,\'Vendor\',\'Travel\',\'Project travel\',NOW(),\'USD\',1000,$6,NOW())',
+        [expenseId, ids.orgA, ids.deptA, ids.projectA, ids.userA, randomUUID()],
+      );
+      await client.query("SAVEPOINT project_expense_check");
+      try {
+        await client.query(
+          'INSERT INTO "Expense" ("id","organizationId","departmentId","projectId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,$5,\'Vendor\',\'Travel\',\'Wrong project department\',NOW(),\'USD\',1000,$6,NOW())',
+          [randomUUID(), ids.orgA, ids.deptB, ids.projectA, ids.userA, randomUUID()],
+        );
+        throw new Error("Expected expense project guard to reject department mismatch");
+      } catch (error) {
+        if (error.message?.startsWith("Expected expense project")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/same organization and department/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT project_expense_check");
+        await client.query("RELEASE SAVEPOINT project_expense_check");
+      }
     });
   });
 
