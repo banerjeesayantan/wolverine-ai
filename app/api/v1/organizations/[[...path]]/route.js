@@ -1503,7 +1503,7 @@ async function route(request, path) {
   if (isExpenseList || ["departments", "overview"].includes(resource)) {
     const rawLimit = query.get("limit");
     const limit = rawLimit === null ? 50 : Number(rawLimit);
-    if (isExpenseList && (!Number.isInteger(limit) || limit < 1 || limit > 100 || !/^\\d+$/.test(rawLimit ?? ""))) {
+    if (isExpenseList && (!Number.isInteger(limit) || limit < 1 || limit > 100 || !/^\d+$/.test(rawLimit ?? ""))) {
       throw new ApiError(400, "INVALID_PAGE_SIZE", "Page size must be an integer between 1 and 100.");
     }
     const cursor = query.get("cursor");
