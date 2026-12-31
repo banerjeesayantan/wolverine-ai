@@ -1892,12 +1892,91 @@ async function route(request, path) {
   }
   if (write) throw new ApiError(404, "NOT_FOUND", "Unknown endpoint.");
 
+  if (resource === "overview" && !write) {
+    const now = new Date();
+    const fiscalStartMonth = Math.min(12, Math.max(1, Number(organization.fiscalYearStartMonth) || 1));
+    const localParts = new Intl.DateTimeFormat("en-US", {
+      timeZone: organization.timezone || "UTC", year: "numeric", month: "numeric",
+    }).formatToParts(now);
+    const localYear = Number(localParts.find((part) => part.type === "year")?.value);
+    const localMonth = Number(localParts.find((part) => part.type === "month")?.value);
+    const fiscalStartYear = localMonth >= fiscalStartMonth ? localYear : localYear - 1;
+    const periodStart = new Date(Date.UTC(fiscalStartYear, fiscalStartMonth - 1, 1));
+    const periodEnd = new Date(Date.UTC(fiscalStartYear + 1, fiscalStartMonth - 1, 1) - 1);
+    const periodLabel = fiscalStartMonth === 1 ? String(fiscalStartYear) : `${fiscalStartYear}/${fiscalStartYear + 1}`;
+    const rawRecentLimit = query.get("recentExpenseLimit");
+    const recentLimit = rawRecentLimit === null ? 5 : Number(rawRecentLimit);
+    if (!Number.isInteger(recentLimit) || recentLimit < 1 || recentLimit > 50 || (rawRecentLimit !== null && !/^\\d+$/.test(rawRecentLimit))) {
+      throw new ApiError(400, "INVALID_PAGE_SIZE", "recentExpenseLimit must be an integer between 1 and 50.");
+    }
+    const filter = query.get("expenseStatus") || "pending";
+    const allowedStatuses = ["all", "pending", "in_review", "flagged", "approved", "rejected"];
+    if (!allowedStatuses.includes(filter)) throw new ApiError(400, "INVALID_EXPENSE_STATUS", "The requested recent expense status is invalid.");
+    const [departments, approvedByDepartment, pendingGroups, recentExpenses] = await Promise.all([
+      db.department.findMany({ where: { organizationId }, orderBy: { name: "asc" } }),
+      db.expense.groupBy({
+        by: ["departmentId"],
+        where: { organizationId, currency, status: "approved", expenseDate: { gte: periodStart, lte: periodEnd } },
+        _sum: { amountMinor: true },
+      }),
+      db.expense.groupBy({
+        by: ["status"],
+        where: { organizationId, status: { in: ["pending", "in_review"] } },
+        _count: { id: true },
+      }),
+      db.expense.findMany({
+        where: { organizationId, ...(filter === "all" ? {} : { status: filter }) },
+        select: {
+          id: true, employeeId: true, category: true, createdAt: true, amountMinor: true, status: true,
+          department: { select: { id: true, name: true } },
+          employee: { select: { name: true, email: true } },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: recentLimit,
+      }),
+    ]);
+    const spendByDepartment = new Map(approvedByDepartment.map((group) => [group.departmentId, group._sum.amountMinor ?? 0n]));
+    const totalSpentMinor = approvedByDepartment.reduce((total, group) => total + (group._sum.amountMinor ?? 0n), 0n);
+    const pendingApprovalCount = pendingGroups.reduce((total, group) => total + group._count.id, 0);
+    const totalBudget = sum(departments, "budgetMinor");
+    const totalSpent = minorDto(totalSpentMinor);
+    return {
+      organizationId, generatedAt: new Date(),
+      period: { label: periodLabel, startsAt: periodStart.toISOString(), endsAt: periodEnd.toISOString() },
+      summary: {
+        totalBudget: { amountMinor: totalBudget, currency },
+        totalSpent: { amountMinor: totalSpent, currency },
+        remainingBudget: { amountMinor: totalBudget - totalSpent, currency },
+        utilizationPercent: pct(totalSpent, totalBudget),
+        pendingApprovalCount,
+      },
+      departments: departments.map((department) => {
+        const spentMinor = spendByDepartment.get(department.id) ?? 0n;
+        const allocatedMinor = minorDto(department.budgetMinor);
+        const spentAmount = minorDto(spentMinor);
+        return {
+          departmentId: department.id, name: department.name,
+          allocatedBudget: { amountMinor: allocatedMinor, currency },
+          spentAmount: { amountMinor: spentAmount, currency },
+          utilizationPercent: pct(spentAmount, allocatedMinor),
+        };
+      }),
+      recentExpenses: recentExpenses.map((expense) => ({
+        expenseId: expense.id,
+        employee: { userId: expense.employeeId, displayName: expense.employee?.name || expense.employee?.email || "Workspace member" },
+        department: { departmentId: expense.department.id, name: expense.department.name },
+        category: expense.category, submittedAt: expense.createdAt,
+        amount: { amountMinor: minorDto(expense.amountMinor), currency }, status: expense.status,
+      })),
+    };
+  }
+
   let departments = [];
   let expenses = [];
   let expenseSummaryGroups = [];
   let expensePage = { nextCursor: null, total: 0 };
   const isExpenseList = resource === "expenses" || resource === "approvals";
-  if (isExpenseList || ["departments", "overview"].includes(resource)) {
+  if (isExpenseList || resource === "departments") {
     const rawLimit = query.get("limit");
     const limit = rawLimit === null ? 50 : Number(rawLimit);
     if (isExpenseList && (!Number.isInteger(limit) || limit < 1 || limit > 100 || (rawLimit !== null && !/^\d+$/.test(rawLimit)))) {
@@ -1934,14 +2013,12 @@ async function route(request, path) {
           take: limit + 1,
           ...(cursorRecord ? { cursor: { id: cursorRecord.id }, skip: 1 } : {}),
         })
-      : resource === "overview"
-        ? db.expense.findMany({ where, include: { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, receipt: { select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } }, approvalSteps: { orderBy: { sequence: "asc" } } }, orderBy: { createdAt: "desc" } })
-        : Promise.resolve([]);
+      : Promise.resolve([]);
     const summaryQuery = isExpenseList
       ? db.expense.groupBy({ by: ["status"], where: listWhere, _sum: { amountMinor: true }, _count: { id: true } })
       : Promise.resolve([]);
     [departments, expenses, expenseSummaryGroups] = await Promise.all([
-      ["departments", "overview"].includes(resource) ? db.department.findMany({ where, orderBy: { name: "asc" } }) : Promise.resolve([]),
+      resource === "departments" ? db.department.findMany({ where, orderBy: { name: "asc" } }) : Promise.resolve([]),
       expenseQuery,
       summaryQuery,
     ]);
@@ -2071,49 +2148,10 @@ async function route(request, path) {
       data: list, page: page(expensePage), meta: { generatedAt: new Date() },
       summary: {
         pendingCount,
-        pendingAmount: { amountMinor: Number(pendingAmount), currency },
+        pendingAmount: { amountMinor: minorDto(pendingAmount), currency },
         approvedCount: expenseSummaryGroups.filter((group) => group.status === "approved").reduce((total, group) => total + group._count.id, 0),
         flaggedPendingCount: expenseSummaryGroups.filter((group) => group.status === "flagged").reduce((total, group) => total + group._count.id, 0),
       },
-    };
-  }
-  if (resource === "overview") {
-    const now = new Date();
-    const fiscalStartMonth = Math.min(12, Math.max(1, Number(organization.fiscalYearStartMonth) || 1));
-    const localParts = new Intl.DateTimeFormat("en-US", {
-      timeZone: organization.timezone || "UTC", year: "numeric", month: "numeric",
-    }).formatToParts(now);
-    const localYear = Number(localParts.find((part) => part.type === "year")?.value);
-    const localMonth = Number(localParts.find((part) => part.type === "month")?.value);
-    const fiscalStartYear = localMonth >= fiscalStartMonth ? localYear : localYear - 1;
-    const periodStart = new Date(Date.UTC(fiscalStartYear, fiscalStartMonth - 1, 1));
-    const periodEnd = new Date(Date.UTC(fiscalStartYear + 1, fiscalStartMonth - 1, 1) - 1);
-    const periodLabel = fiscalStartMonth === 1 ? String(fiscalStartYear) : `${fiscalStartYear}/${fiscalStartYear + 1}`;
-    const approved = expenses.filter((e) =>
-      e.status === "approved" && e.expenseDate >= periodStart && e.expenseDate <= periodEnd
-    );
-    const total = sum(departments, "budgetMinor");
-    const spent = sum(approved);
-    const money = (amountMinor) => ({ amountMinor, currency });
-    const filter = query.get("expenseStatus") || "pending";
-    const limit = Math.min(50, Math.max(1, Number(query.get("recentExpenseLimit")) || 5));
-    return {
-      organizationId, generatedAt: meta.asOf,
-      period: { label: periodLabel, startsAt: periodStart.toISOString(), endsAt: periodEnd.toISOString() },
-      summary: {
-        totalBudget: money(total), totalSpent: money(spent), remainingBudget: money(total - spent),
-        utilizationPercent: pct(spent, total),
-        pendingApprovalCount: expenses.filter((e) => ["pending", "in_review"].includes(e.status)).length,
-      },
-      departments: departments.map((d) => {
-        const used = sum(approved.filter((e) => e.departmentId === d.id));
-        return { departmentId: d.id, name: d.name, allocatedBudget: money(minorDto(d.budgetMinor)), spentAmount: money(used), utilizationPercent: pct(used, minorDto(d.budgetMinor)) };
-      }),
-      recentExpenses: expenses.filter((e) => filter === "all" || e.status === filter).slice(0, limit).map((e) => ({
-        expenseId: e.id, employee: { userId: e.employeeId, displayName: e.employee?.name || e.employee?.email || "Workspace member" },
-        department: { departmentId: e.departmentId, name: e.department.name },
-        category: e.category, submittedAt: e.createdAt, amount: money(minorDto(e.amountMinor)), status: e.status,
-      })),
     };
   }
   throw new ApiError(404, "NOT_FOUND", "Unknown endpoint.");
