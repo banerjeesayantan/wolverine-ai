@@ -618,7 +618,7 @@ async function route(request, path) {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
       const current = await tx.corporateProject.findFirst({ where: { id, organizationId }, select: { id: true, status: true, version: true } });
       if (!current) throw new ApiError(404, "NOT_FOUND", "Project not found.");
-      const transitions = { PLANNED: ["ACTIVE", "CANCELLED"], ACTIVE: ["ON_HOLD", "COMPLETED", "CANCELLED"], ON_HOLD: ["ACTIVE", "CANCELLED"], COMPLETED: [], CANCELLED: [] };
+      const transitions = { PLANNED: ["ACTIVE", "CANCELLED"], ACTIVE: ["ON_HOLD", "COMPLETED", "CANCELLED"], ON_HOLD: ["ACTIVE", "COMPLETED", "CANCELLED"], COMPLETED: [], CANCELLED: [] };
       if (!transitions[current.status].includes(status)) throw new ApiError(409, "INVALID_PROJECT_STATE", "This project status transition is not allowed.");
       if (["COMPLETED", "CANCELLED"].includes(status)) {
         const activeBudget = await tx.corporateProjectBudget.findFirst({ where: { projectId: id, organizationId, status: "ACTIVE" }, select: { id: true } });
@@ -645,6 +645,8 @@ async function route(request, path) {
     if (project.status === "CANCELLED") throw new ApiError(409, "PROJECT_CANCELLED", "A cancelled project cannot receive a budget.");
     const result = await db.$transaction(async tx => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${project.id}))`;
+      const currentProject = await tx.corporateProject.findFirst({ where: { id: project.id, organizationId }, select: { status: true } });
+      if (!currentProject || ["COMPLETED", "CANCELLED"].includes(currentProject.status)) throw new ApiError(409, "PROJECT_NOT_OPEN", "A completed or cancelled project cannot receive a new budget.");
       const replay = await tx.corporateProjectBudget.findUnique({ where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } });
       if (replay) {
         const expectedReason = data.reason || "Initial project budget";
@@ -1066,7 +1068,7 @@ async function route(request, path) {
   }
 
   if (resource === "projects") {
-    const projectWhere = { organizationId, ...(id ? { id } : {}), ...(query.get("status") ? { status: query.get("status") } : {}) };
+    const projectWhere = { organizationId, ...(id ? { id } : {}), ...(query.get("status") ? { status: z.enum(["PLANNED", "ACTIVE", "ON_HOLD", "COMPLETED", "CANCELLED"]).parse(query.get("status")) } : {}) };
     const projects = await db.corporateProject.findMany({ where: projectWhere, include: { department: true, owner: true, budgets: { orderBy: { fiscalYear: "desc" }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } } }, orderBy: [{ updatedAt: "desc" }], take: 100 });
     if (id && !projects.length) throw new ApiError(404, "NOT_FOUND", "Project not found.");
     const hydrated = await Promise.all(projects.map(async project => ({
