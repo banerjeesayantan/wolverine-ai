@@ -36,7 +36,7 @@ const sum = (list, key = "amountMinor") => list.reduce((total, item) => total + 
 const pct = (part, whole) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
 
 function expenseDto(e) {
-  const { idempotencyKey, department, events, ...rest } = e;
+  const { idempotencyKey, department, employee, events, ...rest } = e;
   return {
     ...rest,
     employeeId: e.employeeId,
@@ -46,10 +46,10 @@ function expenseDto(e) {
   };
 }
 
-function approvalDto(e, user) {
+function approvalDto(e) {
   return {
     id: e.id, organizationId: e.organizationId, type: "expense", title: e.merchant,
-    requester: { userId: user.id, displayName: user.name || user.email },
+    requester: { userId: e.employeeId, displayName: e.employee?.name || e.employee?.email || "Workspace member" },
     departmentId: e.departmentId, departmentName: e.department.name, assignedReviewer: null,
     amount: { amountMinor: Number(e.amountMinor), currency: e.currency },
     businessPurpose: e.businessPurpose, submittedAt: e.createdAt,
@@ -66,10 +66,13 @@ async function review(request, user, organizationId, expenseId) {
   const version = body.expectedVersion ?? body.version;
   if (!key || version === undefined) throw new ApiError(400, "INVALID_DECISION", "Version and idempotency key are required.");
   const where = { id: expenseId, organizationId };
-  const include = { department: true };
+  const include = { department: true, employee: true };
   return db.$transaction(async (tx) => {
     if (!(await tx.expense.findFirst({ where }))) throw new ApiError(404, "NOT_FOUND", "Expense not found.");
     let event = await tx.expenseEvent.findUnique({ where: { expenseId_idempotencyKey: { expenseId, idempotencyKey: key } } });
+    if (event && (event.decision !== body.decision || event.reason !== body.reason)) {
+      throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different decision.");
+    }
     if (!event) {
       const { count } = await tx.expense.updateMany({
         where: { ...where, version, status: { in: OPEN } },
@@ -131,13 +134,13 @@ async function route(request, path) {
   }
   if (write && resource === "approvals" && action === "decision") {
     const { expense, event } = await review(request, user, organizationId, id);
-    return { data: approvalDto(expense, user), auditEventId: event.id, decidedAt: event.createdAt };
+    return { data: approvalDto(expense), auditEventId: event.id, decidedAt: event.createdAt };
   }
   if (write) throw new ApiError(404, "NOT_FOUND", "Unknown endpoint.");
 
   const [departments, expenses] = await Promise.all([
     db.department.findMany({ where, orderBy: { name: "asc" } }),
-    db.expense.findMany({ where, include: { department: true }, orderBy: { createdAt: "desc" } }),
+    db.expense.findMany({ where, include: { department: true, employee: true }, orderBy: { createdAt: "desc" } }),
   ]);
   const meta = { currency, asOf: new Date() };
   const page = (list) => ({ nextCursor: null, total: list.length });
@@ -164,7 +167,7 @@ async function route(request, path) {
     };
   }
   if (resource === "approvals") {
-    const all = expenses.map((e) => approvalDto(e, user));
+    const all = expenses.map((e) => approvalDto(e));
     const list = all.filter((a, i) => matches(expenses[i], a.status));
     const pending = expenses.filter((e) => ["pending", "in_review"].includes(e.status));
     return {
