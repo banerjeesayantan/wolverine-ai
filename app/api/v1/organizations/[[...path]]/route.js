@@ -191,6 +191,60 @@ async function review(request, user, organizationId, expenseId) {
   });
 }
 
+
+async function deliverCorporateNotification(notificationId) {
+  const prepared = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${notificationId}))`;
+    const notification = await tx.corporateNotification.findUnique({
+      where: { id: notificationId },
+      include: { recipient: { select: { email: true } } },
+    });
+    if (!notification || notification.emailStatus === "SENT") return null;
+    const attempt = notification.emailAttempts + 1;
+    await tx.corporateNotification.update({
+      where: { id: notificationId },
+      data: { emailAttempts: attempt, emailStatus: "PENDING", lastEmailError: null },
+    });
+    const delivery = await tx.corporateNotificationDelivery.create({
+      data: { notificationId, attempt, status: "PENDING" },
+    });
+    return { notification, attempt, deliveryId: delivery.id };
+  });
+  if (!prepared) return;
+  const result = await sendEmail({
+    to: prepared.notification.recipient.email,
+    subject: prepared.notification.title,
+    text: prepared.notification.body,
+  });
+  const sentAt = result.success ? new Date() : null;
+  const status = result.success ? "SENT" : "FAILED";
+  const safeError = result.success ? null : "Email delivery failed. Check provider configuration and retry.";
+  await db.$transaction([
+    db.corporateNotificationDelivery.update({
+      where: { id: prepared.deliveryId },
+      data: { status, providerId: result.data?.id || null, error: safeError },
+    }),
+    db.corporateNotification.update({
+      where: { id: notificationId },
+      data: { emailStatus: status, emailSentAt: sentAt, lastEmailError: safeError },
+    }),
+  ]);
+}
+
+async function createCorporateNotification({ organizationId, recipientId, actorId, type, title, body, resourceType, resourceId, dedupeKey }) {
+  const notification = await db.corporateNotification.upsert({
+    where: { organizationId_recipientId_dedupeKey: { organizationId, recipientId, dedupeKey } },
+    update: {},
+    create: { organizationId, recipientId, actorId, type, title, body, resourceType, resourceId, dedupeKey },
+    select: { id: true, emailStatus: true },
+  });
+  if (notification.emailStatus !== "SENT") {
+    try { await deliverCorporateNotification(notification.id); }
+    catch { /* Keep the in-app notification durable even when email delivery fails. */ }
+  }
+  return notification;
+}
+
 async function route(request, path) {
   const { user, clerkUserId } = await requireApiUser(request);
   const write = request.method === "POST";
@@ -335,6 +389,49 @@ async function route(request, path) {
     if (!updated.count) throw new ApiError(409, "VERSION_CONFLICT", "The expense policy changed. Refresh before saving.");
     const saved = await db.corporateExpensePolicy.findUnique({ where: { organizationId } });
     return { data: { id: saved.id, organizationId, maxExpenseMinor: saved.maxExpenseMinor === null ? null : minorDto(saved.maxExpenseMinor), allowedCategories: saved.allowedCategories, version: saved.version } };
+  }
+
+
+  if (resource === "notifications" && !write) {
+    const limit = Math.min(Math.max(Number(query.get("limit") || 30), 1), 100);
+    const unreadOnly = query.get("unread") === "true";
+    const [items, unreadCount] = await Promise.all([
+      db.corporateNotification.findMany({
+        where: { organizationId, recipientId: user.id, ...(unreadOnly ? { readAt: null } : {}) },
+        orderBy: { createdAt: "desc" }, take: limit,
+        select: { id: true, type: true, title: true, body: true, resourceType: true, resourceId: true, readAt: true, emailStatus: true, emailAttempts: true, lastEmailError: true, emailSentAt: true, createdAt: true },
+      }),
+      db.corporateNotification.count({ where: { organizationId, recipientId: user.id, readAt: null } }),
+    ]);
+    return { data: items, unreadCount, meta: { limit } };
+  }
+  if (write && resource === "notifications" && id === "read-all") {
+    const updated = await db.corporateNotification.updateMany({
+      where: { organizationId, recipientId: user.id, readAt: null }, data: { readAt: new Date() },
+    });
+    return { data: { markedRead: updated.count } };
+  }
+  if (write && resource === "notifications" && id && action === "read") {
+    const updated = await db.corporateNotification.updateMany({
+      where: { id, organizationId, recipientId: user.id, readAt: null }, data: { readAt: new Date() },
+    });
+    if (!updated.count) {
+      const existing = await db.corporateNotification.findFirst({ where: { id, organizationId, recipientId: user.id }, select: { id: true, readAt: true } });
+      if (!existing) throw new ApiError(404, "NOT_FOUND", "Notification not found.");
+      return { data: existing };
+    }
+    return { data: await db.corporateNotification.findUnique({ where: { id }, select: { id: true, readAt: true } }) };
+  }
+  if (write && resource === "notifications" && id && action === "retry") {
+    const notification = await db.corporateNotification.findFirst({
+      where: { id, organizationId, recipientId: user.id },
+      select: { id: true, emailStatus: true },
+    });
+    if (!notification) throw new ApiError(404, "NOT_FOUND", "Notification not found.");
+    if (notification.emailStatus === "SENT") throw new ApiError(409, "ALREADY_DELIVERED", "This notification email has already been delivered.");
+    await deliverCorporateNotification(id);
+    const latest = await db.corporateNotification.findUnique({ where: { id }, select: { id: true, emailStatus: true, emailAttempts: true, lastEmailError: true, emailSentAt: true } });
+    return { data: latest };
   }
 
   if (resource === "members" && !write) {
