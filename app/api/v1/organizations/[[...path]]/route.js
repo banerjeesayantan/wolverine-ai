@@ -13,6 +13,7 @@ import { validateReceiptUpload } from "@/lib/security/file-validation";
 import { putReceiptObject, getReceiptObject, deleteReceiptObject } from "@/lib/corporate/receipt-storage";
 import { isVendorStatusTransitionAllowed } from "@/lib/corporate/vendors";
 import { addCorporateReportAmount, createCorporateReportTotals } from "@/lib/corporate/reports";
+import { getCorporateActivityFeed } from "@/lib/corporate/activity-feed";
 import { deliverCorporateNotification } from "@/lib/corporate/notification-delivery";
 import { toCsv } from "@/lib/corporate/csv";
 
@@ -483,6 +484,21 @@ async function route(request, path) {
   const query = new URL(request.url).searchParams;
   const q = query.get("q")?.toLowerCase();
   const status = query.get("status");
+
+  if (resource === "activity" && !write) {
+    if (!canManageDepartments(role)) {
+      throw new ApiError(403, "FORBIDDEN", "Your organization role cannot view the audit activity feed.");
+    }
+    const rawLimit = query.get("limit");
+    const limit = rawLimit === null ? 50 : Number(rawLimit);
+    const feed = await getCorporateActivityFeed({
+      organizationId,
+      limit,
+      cursor: query.get("cursor"),
+      resourceType: query.get("resourceType") || undefined,
+    });
+    return { data: feed.items, page: feed.page };
+  }
 
   if (resource === "reports" && id === "expenses" && action === "export.csv" && !write) {
     if (!["OWNER", "ADMIN", "FINANCE_MANAGER"].includes(role)) {
