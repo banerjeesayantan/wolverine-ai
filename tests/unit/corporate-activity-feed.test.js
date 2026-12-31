@@ -71,6 +71,21 @@ describe("corporate organization activity feed", () => {
     expect(mocks.budgetRevisions).toHaveBeenCalledWith(expect.objectContaining({
       where: { budgetPlan: { organizationId } },
     }));
+    expect(mocks.projectBudgetRevisions).toHaveBeenCalledWith(expect.objectContaining({
+      where: { budget: { organizationId } },
+    }));
+    expect(mocks.vendorEvents).toHaveBeenCalledWith(expect.objectContaining({
+      where: { vendor: { organizationId } },
+    }));
+    expect(mocks.integrationEvents).toHaveBeenCalledWith(expect.objectContaining({
+      where: { organizationId },
+    }));
+    expect(mocks.settingsEvents).toHaveBeenCalledWith(expect.objectContaining({
+      where: { organizationId },
+    }));
+    expect(mocks.assignments).toHaveBeenCalledWith(expect.objectContaining({
+      where: { organizationId },
+    }));
   });
 
   it("applies a resource filter and a stable timestamp/id cursor", async () => {
