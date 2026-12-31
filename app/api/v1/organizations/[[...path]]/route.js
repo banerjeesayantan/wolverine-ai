@@ -34,6 +34,19 @@ const expenseInput = z.object({
 });
 const invitationInput = z.object({ email: z.string().trim().email().max(320), role: z.enum(["ADMIN", "FINANCE_MANAGER", "APPROVER", "EMPLOYEE", "VIEWER"]) });
 const memberRoleInput = z.object({ role: z.enum(["ADMIN", "FINANCE_MANAGER", "APPROVER", "EMPLOYEE", "VIEWER"]) });
+const budgetAllocationInput = z.object({ departmentId: text, allocatedMinor: minor });
+const budgetPlanInput = z.object({
+  name: text,
+  fiscalYear: z.number().int().min(2000).max(2200),
+  periodStart: z.coerce.date(),
+  periodEnd: z.coerce.date(),
+  totalMinor: minor,
+  allocations: z.array(budgetAllocationInput).max(500),
+});
+const budgetRevisionInput = budgetPlanInput.extend({
+  reason: z.string().trim().min(1).max(500),
+  expectedVersion: z.number().int().positive(),
+});
 const reviewInput = z.object({
   decision: z.enum(["approve", "reject", "request_changes"]),
   reason: z.string().trim().max(500),
@@ -56,6 +69,23 @@ const sum = (list, key = "amountMinor") => {
   return Number(total);
 };
 const pct = (part, whole) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
+
+function budgetPlanDto(plan) {
+  return {
+    id: plan.id, organizationId: plan.organizationId, name: plan.name,
+    fiscalYear: plan.fiscalYear, periodStart: plan.periodStart, periodEnd: plan.periodEnd,
+    currency: plan.currency, totalMinor: Number(plan.totalMinor), status: plan.status,
+    version: plan.version, createdById: plan.createdById, createdAt: plan.createdAt, updatedAt: plan.updatedAt,
+    allocations: plan.allocations.map((a) => ({
+      id: a.id, departmentId: a.departmentId, departmentName: a.department?.name,
+      allocatedMinor: Number(a.allocatedMinor),
+    })),
+    latestRevision: plan.revisions?.[0] ? {
+      version: plan.revisions[0].version, reason: plan.revisions[0].reason,
+      actorId: plan.revisions[0].actorId, createdAt: plan.revisions[0].createdAt,
+    } : null,
+  };
+}
 
 function expenseDto(e) {
   const { idempotencyKey, department, employee, events, ...rest } = e;
@@ -287,6 +317,136 @@ async function route(request, path) {
     });
     return { data: { ...saved, budgetMinor: Number(saved.budgetMinor) } };
   }
+  if (write && resource === "budgets" && !id) {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage budgets.");
+    const rawKey = request.headers.get("idempotency-key");
+    if (!rawKey) throw new ApiError(400, "INVALID_REQUEST", "Idempotency-Key header is required.");
+    const idempotencyKey = text.parse(rawKey);
+    const data = budgetPlanInput.parse(await request.json());
+    if (data.periodEnd <= data.periodStart) throw new ApiError(400, "INVALID_PERIOD", "Budget period end must be after its start.");
+    const allocationIds = data.allocations.map((a) => a.departmentId);
+    if (new Set(allocationIds).size !== allocationIds.length) throw new ApiError(400, "DUPLICATE_ALLOCATION", "A department can appear only once in a budget.");
+    const allocatedTotal = data.allocations.reduce((total, item) => total + BigInt(item.allocatedMinor), 0n);
+    if (allocatedTotal > BigInt(data.totalMinor)) throw new ApiError(400, "ALLOCATIONS_EXCEED_TOTAL", "Department allocations cannot exceed the total budget.");
+    const ownedDepartments = await db.department.count({ where: { organizationId, id: { in: allocationIds } } });
+    if (ownedDepartments !== allocationIds.length) throw new ApiError(404, "DEPARTMENT_NOT_FOUND", "One or more departments do not belong to this organization.");
+    const allocations = [...data.allocations].sort((a,b) => a.departmentId.localeCompare(b.departmentId));
+    const result = await db.$transaction(async (tx) => {
+      const plan = await tx.budgetPlan.upsert({
+        where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
+        update: {},
+        create: {
+          organizationId, name: data.name, fiscalYear: data.fiscalYear,
+          periodStart: data.periodStart, periodEnd: data.periodEnd,
+          currency, totalMinor: BigInt(data.totalMinor), idempotencyKey, createdById: user.id,
+        },
+      });
+      const existingRevision = await tx.budgetRevision.findUnique({
+        where: { budgetPlanId_version: { budgetPlanId: plan.id, version: 1 } },
+      });
+      const sameRequest = plan.name === data.name && plan.fiscalYear === data.fiscalYear &&
+        plan.periodStart.getTime() === data.periodStart.getTime() &&
+        plan.periodEnd.getTime() === data.periodEnd.getTime() &&
+        plan.currency === currency && plan.totalMinor === BigInt(data.totalMinor) &&
+        JSON.stringify(existingRevision?.allocations ?? null) === JSON.stringify(allocations);
+      if (existingRevision) {
+        if (!sameRequest) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different budget.");
+        return tx.budgetPlan.findUnique({ where: { id: plan.id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
+      }
+      await tx.budgetPlanAllocation.createMany({
+        data: allocations.map((item) => ({ budgetPlanId: plan.id, departmentId: item.departmentId, allocatedMinor: BigInt(item.allocatedMinor) })),
+      });
+      await tx.budgetRevision.create({
+        data: {
+          budgetPlanId: plan.id, version: 1, totalMinor: BigInt(data.totalMinor),
+          allocations, reason: "Initial budget plan", actorId: user.id, idempotencyKey,
+        },
+      });
+      return tx.budgetPlan.findUnique({ where: { id: plan.id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
+    });
+    return { data: budgetPlanDto(result) };
+  }
+
+  if (write && resource === "budgets" && id && action === "revise") {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot revise budgets.");
+    const rawKey = request.headers.get("idempotency-key");
+    if (!rawKey) throw new ApiError(400, "INVALID_REQUEST", "Idempotency-Key header is required.");
+    const idempotencyKey = text.parse(rawKey);
+    const data = budgetRevisionInput.parse(await request.json());
+    if (data.periodEnd <= data.periodStart) throw new ApiError(400, "INVALID_PERIOD", "Budget period end must be after its start.");
+    const allocations = [...data.allocations].sort((a,b) => a.departmentId.localeCompare(b.departmentId));
+    if (new Set(allocations.map((a) => a.departmentId)).size !== allocations.length) throw new ApiError(400, "DUPLICATE_ALLOCATION", "A department can appear only once in a budget.");
+    const allocatedTotal = allocations.reduce((total, item) => total + BigInt(item.allocatedMinor), 0n);
+    if (allocatedTotal > BigInt(data.totalMinor)) throw new ApiError(400, "ALLOCATIONS_EXCEED_TOTAL", "Department allocations cannot exceed the total budget.");
+    const ownedDepartments = await db.department.count({ where: { organizationId, id: { in: allocations.map((a) => a.departmentId) } } });
+    if (ownedDepartments !== allocations.length) throw new ApiError(404, "DEPARTMENT_NOT_FOUND", "One or more departments do not belong to this organization.");
+    const result = await db.$transaction(async (tx) => {
+      const current = await tx.budgetPlan.findFirst({
+        where: { id, organizationId },
+        include: { allocations: true, revisions: { where: { idempotencyKey } } },
+      });
+      if (!current) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
+      if (current.revisions.length) {
+        const prior = current.revisions[0];
+        const same = prior.reason === data.reason && prior.totalMinor === BigInt(data.totalMinor) &&
+          JSON.stringify(prior.allocations) === JSON.stringify(allocations);
+        if (!same) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different budget revision.");
+        return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
+      }
+      if (current.status === "CLOSED") throw new ApiError(409, "BUDGET_CLOSED", "Closed budgets cannot be revised.");
+      const nextVersion = current.version + 1;
+      const updated = await tx.budgetPlan.updateMany({
+        where: { id, organizationId, version: data.expectedVersion, status: { in: ["DRAFT", "ACTIVE"] } },
+        data: {
+          name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart,
+          periodEnd: data.periodEnd, totalMinor: BigInt(data.totalMinor), version: { increment: 1 },
+        },
+      });
+      if (!updated.count) throw new ApiError(409, "VERSION_CONFLICT", "This budget changed or is closed. Refresh before revising.");
+      await tx.budgetPlanAllocation.deleteMany({ where: { budgetPlanId: id } });
+      if (allocations.length) await tx.budgetPlanAllocation.createMany({
+        data: allocations.map((item) => ({ budgetPlanId: id, departmentId: item.departmentId, allocatedMinor: BigInt(item.allocatedMinor) })),
+      });
+      await tx.budgetRevision.create({
+        data: {
+          budgetPlanId: id, version: nextVersion, totalMinor: BigInt(data.totalMinor),
+          allocations, reason: data.reason, actorId: user.id, idempotencyKey,
+        },
+      });
+      return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
+    });
+    return { data: budgetPlanDto(result) };
+  }
+
+  if (write && resource === "budgets" && id && action === "activate") {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot activate budgets.");
+    const body = z.object({ expectedVersion: z.number().int().positive(), reason: z.string().trim().min(1).max(500) }).parse(await request.json());
+    const rawKey = request.headers.get("idempotency-key");
+    if (!rawKey) throw new ApiError(400, "INVALID_REQUEST", "Idempotency-Key header is required.");
+    const idempotencyKey = text.parse(rawKey);
+    const result = await db.$transaction(async (tx) => {
+      const current = await tx.budgetPlan.findFirst({ where: { id, organizationId }, include: { allocations: true, revisions: { where: { idempotencyKey } } } });
+      if (!current) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
+      if (current.revisions.length) return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
+      if (current.status !== "DRAFT") throw new ApiError(409, "INVALID_BUDGET_STATE", "Only draft budgets can be activated.");
+      const nextVersion = current.version + 1;
+      const updated = await tx.budgetPlan.updateMany({
+        where: { id, organizationId, version: body.expectedVersion, status: "DRAFT" },
+        data: { status: "ACTIVE", version: { increment: 1 } },
+      });
+      if (!updated.count) throw new ApiError(409, "VERSION_CONFLICT", "This budget changed. Refresh before activating.");
+      const allocations = current.allocations.map((a) => ({ departmentId: a.departmentId, allocatedMinor: Number(a.allocatedMinor) })).sort((a,b) => a.departmentId.localeCompare(b.departmentId));
+      await tx.budgetRevision.create({
+        data: {
+          budgetPlanId: id, version: nextVersion, totalMinor: current.totalMinor,
+          allocations, reason: body.reason, actorId: user.id, idempotencyKey,
+        },
+      });
+      return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
+    });
+    return { data: budgetPlanDto(result) };
+  }
+
   if (write && resource === "expenses" && !id) {
     if (!canSubmitExpenses(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot submit expenses.");
     const rawIdempotencyKey = request.headers.get("idempotency-key");
@@ -340,6 +500,26 @@ async function route(request, path) {
     (!status || status === "all" || shown === status) &&
     (!query.get("departmentId") || e.departmentId === query.get("departmentId")) &&
     (!q || `${e.id} ${e.merchant} ${e.category} ${e.businessPurpose} ${e.department.name}`.toLowerCase().includes(q));
+
+  if (resource === "budgets") {
+    const plans = await db.budgetPlan.findMany({
+      where: { organizationId },
+      include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } },
+      orderBy: [{ fiscalYear: "desc" }, { createdAt: "desc" }],
+    });
+    return { data: plans.map(budgetPlanDto), meta };
+  }
+  if (resource === "budgets" && id) {
+    const plan = await db.budgetPlan.findFirst({
+      where: { id, organizationId },
+      include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" } } },
+    });
+    if (!plan) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
+    return { data: { ...budgetPlanDto({ ...plan, revisions: plan.revisions.slice(0,1) }), revisions: plan.revisions.map((revision) => ({
+      version: revision.version, totalMinor: Number(revision.totalMinor), allocations: revision.allocations,
+      reason: revision.reason, actorId: revision.actorId, createdAt: revision.createdAt,
+    })) } };
+  }
 
   if (resource === "departments") {
     return { data: departments.map((d) => ({ ...d, budgetMinor: Number(d.budgetMinor) })), meta };
