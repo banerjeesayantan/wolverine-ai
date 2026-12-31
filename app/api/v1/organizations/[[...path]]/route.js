@@ -6,7 +6,7 @@ import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { toSafeError, UnauthorizedError } from "@/lib/errors";
 import { canManageDepartments, canManageMembers, canSubmitExpenses, canDecideExpenses } from "@/lib/corporate/permissions";
 import { sendEmail } from "@/lib/email/send-email";
-import { stableJson, budgetAllocationTotal } from "@/lib/corporate/budgets";
+import { stableJson, budgetAllocationTotal, summarizeBudgetUsage, safeMinorNumber } from "@/lib/corporate/budgets";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
@@ -75,16 +75,49 @@ function budgetPlanDto(plan) {
   return {
     id: plan.id, organizationId: plan.organizationId, name: plan.name,
     fiscalYear: plan.fiscalYear, periodStart: plan.periodStart, periodEnd: plan.periodEnd,
-    currency: plan.currency, totalMinor: Number(plan.totalMinor), status: plan.status,
+    currency: plan.currency, totalMinor: safeMinorNumber(plan.totalMinor), status: plan.status,
     version: plan.version, createdById: plan.createdById, createdAt: plan.createdAt, updatedAt: plan.updatedAt,
     allocations: plan.allocations.map((a) => ({
       id: a.id, departmentId: a.departmentId, departmentName: a.department?.name,
-      allocatedMinor: Number(a.allocatedMinor),
+      allocatedMinor: safeMinorsafeMinorNumber(a.allocatedMinor),
     })),
     latestRevision: plan.revisions?.[0] ? {
       version: plan.revisions[0].version, reason: plan.revisions[0].reason,
       actorId: plan.revisions[0].actorId, createdAt: plan.revisions[0].createdAt,
     } : null,
+    ...(plan.performance ? { performance: plan.performance } : {}),
+  };
+}
+
+async function loadBudgetUsage(plan) {
+  const expenses = await db.expense.findMany({
+    where: {
+      organizationId: plan.organizationId,
+      currency: plan.currency,
+      expenseDate: { gte: plan.periodStart, lte: plan.periodEnd },
+      status: { in: ["approved", "pending", "in_review", "flagged"] },
+    },
+    select: { departmentId: true, amountMinor: true, status: true },
+  });
+  const usage = summarizeBudgetUsage(plan.allocations, expenses);
+  const allocatedMinor = plan.allocations.reduce((total, allocation) => total + BigInt(allocation.allocatedMinor), 0n);
+  return {
+    actualMinor: safeMinorNumber(usage.actualMinor),
+    committedMinor: safeMinorNumber(usage.committedMinor),
+    remainingMinor: safeMinorNumber(BigInt(plan.totalMinor) - usage.actualMinor - usage.committedMinor),
+    unallocatedActualMinor: safeMinorNumber(usage.unallocatedActualMinor),
+    unallocatedCommittedMinor: safeMinorNumber(usage.unallocatedCommittedMinor),
+    allocationCoverageMinor: safeMinorNumber(BigInt(plan.totalMinor) - allocatedMinor),
+    utilizationPercent: Number(plan.totalMinor) > 0
+      ? Math.round((Number(usage.actualMinor) / Number(plan.totalMinor)) * 1000) / 10
+      : 0,
+    departments: usage.departments.map((department) => ({
+      departmentId: department.departmentId,
+      allocatedMinor: safeMinorNumber(department.allocatedMinor),
+      actualMinor: safeMinorNumber(department.actualMinor),
+      committedMinor: safeMinorNumber(department.committedMinor),
+      remainingMinor: safeMinorNumber(department.remainingMinor),
+    })),
   };
 }
 
@@ -93,7 +126,7 @@ function expenseDto(e) {
   return {
     ...rest,
     employeeId: e.employeeId,
-    amountMinor: Number(e.amountMinor),
+    amountMinor: safeMinorNumber(e.amountMinor),
     receipt: { state: "missing", fileId: null, fileName: null, contentType: null, sizeBytes: null },
     policyFlags: [],
   };
@@ -104,7 +137,7 @@ function approvalDto(e) {
     id: e.id, organizationId: e.organizationId, type: "expense", title: e.merchant,
     requester: { userId: e.employeeId, displayName: e.employee?.name || e.employee?.email || "Workspace member" },
     departmentId: e.departmentId, departmentName: e.department.name, assignedReviewer: null,
-    amount: { amountMinor: Number(e.amountMinor), currency: e.currency },
+    amount: { amountMinor: safeMinorNumber(e.amountMinor), currency: e.currency },
     businessPurpose: e.businessPurpose, submittedAt: e.createdAt,
     status: e.status === "flagged" ? "changes_requested" : e.status === "in_review" ? "pending" : e.status,
     priority: "normal", flags: [], checklist: [],
@@ -345,7 +378,7 @@ async function route(request, path) {
       const existingRevision = await tx.budgetRevision.findUnique({
         where: { budgetPlanId_version: { budgetPlanId: plan.id, version: 1 } },
       });
-      const expectedSnapshot = { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, allocations };
+      const expectedSnapshot = { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, status: "DRAFT", allocations };
       const sameRequest = existingRevision?.action === "CREATE" &&
         JSON.stringify(stableJson(existingRevision.snapshot)) === JSON.stringify(stableJson(expectedSnapshot));
       if (existingRevision) {
@@ -389,7 +422,7 @@ async function route(request, path) {
       if (!current) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
       if (current.revisions.length) {
         const prior = current.revisions[0];
-        const expectedSnapshot = { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, allocations };
+        const expectedSnapshot = { name: data.name, fiscalYear: data.fiscalYear, periodStart: data.periodStart.toISOString(), periodEnd: data.periodEnd.toISOString(), currency, totalMinor: data.totalMinor, status: current.status, allocations };
         const same = prior.action === "REVISE" && prior.reason === data.reason && prior.version === data.expectedVersion + 1 &&
           JSON.stringify(stableJson(prior.snapshot)) === JSON.stringify(stableJson(expectedSnapshot));
         if (!same) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different budget revision.");
@@ -445,12 +478,12 @@ async function route(request, path) {
         data: { status: "ACTIVE", version: { increment: 1 } },
       });
       if (!updated.count) throw new ApiError(409, "VERSION_CONFLICT", "This budget changed. Refresh before activating.");
-      const allocations = current.allocations.map((a) => ({ departmentId: a.departmentId, allocatedMinor: Number(a.allocatedMinor) })).sort((a,b) => a.departmentId.localeCompare(b.departmentId));
+      const allocations = current.allocations.map((a) => ({ departmentId: a.departmentId, allocatedMinor: safeMinorsafeMinorNumber(a.allocatedMinor) })).sort((a,b) => a.departmentId.localeCompare(b.departmentId));
       await tx.budgetRevision.create({
         data: {
           budgetPlanId: id, version: nextVersion, totalMinor: current.totalMinor,
           allocations,
-          snapshot: { name: current.name, fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: Number(current.totalMinor), status: "ACTIVE", allocations },
+          snapshot: { name: current.name, fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: safeMinorNumber(current.totalMinor), status: "ACTIVE", allocations },
           action: "ACTIVATE", reason: body.reason, actorId: user.id, idempotencyKey,
         },
       });
@@ -485,11 +518,11 @@ async function route(request, path) {
         data: { status: "CLOSED", version: { increment: 1 } },
       });
       if (!updated.count) throw new ApiError(409, "VERSION_CONFLICT", "This budget changed. Refresh before closing.");
-      const allocations = current.allocations.map((a) => ({ departmentId: a.departmentId, allocatedMinor: Number(a.allocatedMinor) })).sort((a,b) => a.departmentId.localeCompare(b.departmentId));
+      const allocations = current.allocations.map((a) => ({ departmentId: a.departmentId, allocatedMinor: safeMinorsafeMinorNumber(a.allocatedMinor) })).sort((a,b) => a.departmentId.localeCompare(b.departmentId));
       await tx.budgetRevision.create({
         data: {
           budgetPlanId: id, version: nextVersion, totalMinor: current.totalMinor, allocations,
-          snapshot: { name: current.name, fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: Number(current.totalMinor), allocations, status: "CLOSED" },
+          snapshot: { name: current.name, fiscalYear: current.fiscalYear, periodStart: current.periodStart.toISOString(), periodEnd: current.periodEnd.toISOString(), currency: current.currency, totalMinor: safeMinorNumber(current.totalMinor), allocations, status: "CLOSED" },
           action: "CLOSE", reason: body.reason, actorId: user.id, idempotencyKey,
         },
       });
@@ -558,8 +591,9 @@ async function route(request, path) {
       include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" } } },
     });
     if (!plan) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
-    return { data: { ...budgetPlanDto({ ...plan, revisions: plan.revisions.slice(0,1) }), revisions: plan.revisions.map((revision) => ({
-      version: revision.version, action: revision.action, totalMinor: Number(revision.totalMinor), allocations: revision.allocations,
+    const performance = await loadBudgetUsage(plan);
+    return { data: { ...budgetPlanDto({ ...plan, revisions: plan.revisions.slice(0,1), performance }), revisions: plan.revisions.map((revision) => ({
+      version: revision.version, action: revision.action, totalMinor: safeMinorNumber(revision.totalMinor), allocations: revision.allocations,
       snapshot: revision.snapshot, reason: revision.reason, actorId: revision.actorId, createdAt: revision.createdAt,
     })) } };
   }
@@ -569,7 +603,11 @@ async function route(request, path) {
       include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } },
       orderBy: [{ fiscalYear: "desc" }, { createdAt: "desc" }],
     });
-    return { data: plans.map(budgetPlanDto), meta };
+    const data = await Promise.all(plans.map(async (plan) => {
+      const performance = await loadBudgetUsage(plan);
+      return budgetPlanDto({ ...plan, performance });
+    }));
+    return { data, meta };
   }
 
   if (resource === "departments") {
