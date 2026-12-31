@@ -24,6 +24,7 @@ model User {
   agentRuns     AgentExecution[]
   approvals     AgentApproval[]
   organizations Organization[]
+  submittedExpenses Expense[] @relation("ExpenseEmployee")
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -287,6 +288,7 @@ model Expense {
   departmentId    String
   department      Department     @relation(fields: [departmentId], references: [id], onDelete: Cascade)
   employeeId      String
+  employee        User           @relation("ExpenseEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
   merchant        String
   category        String
   businessPurpose String
