@@ -25,6 +25,7 @@ model User {
   approvals     AgentApproval[]
   organizations Organization[]
   organizationMemberships OrganizationMember[]
+  sentOrganizationInvitations OrganizationInvitation[] @relation("OrganizationInvitedBy")
   submittedExpenses Expense[] @relation("ExpenseEmployee")
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
@@ -273,6 +274,7 @@ model Organization {
   departments           Department[]
   expenses              Expense[]
   members               OrganizationMember[]
+  invitations           OrganizationInvitation[]
 }
 
 model OrganizationMember {
@@ -354,4 +356,24 @@ model ExpenseEvent {
   createdAt      DateTime @default(now())
 
   @@unique([expenseId, idempotencyKey])
+}
+
+
+model OrganizationInvitation {
+  id           String           @id @default(uuid())
+  organizationId String
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email        String
+  role         OrganizationRole
+  tokenHash    String           @unique
+  invitedById  String?
+  invitedBy    User?            @relation("OrganizationInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  expiresAt    DateTime
+  acceptedAt   DateTime?
+  revokedAt    DateTime?
+  createdAt    DateTime         @default(now())
+
+  @@index([organizationId, email, createdAt])
+  @@index([organizationId, expiresAt])
+  @@map("organization_invitations")
 }
