@@ -116,10 +116,17 @@ The corporate bounded context should evolve around these organization-owned reso
 
 Do not add speculative columns to the legacy personal-finance tables to represent corporate concepts. Keep corporate models in a clearly named schema section and corporate services under `services/corporate/`.
 
+## Expense policy API
+
+- `GET /api/v1/organizations/:organizationId/policies/expenses` returns the current policy or an explicit version-zero default.
+- `POST /api/v1/organizations/:organizationId/policies/expenses` creates or updates the policy using `expectedVersion` (zero for first creation); stale versions return `409 VERSION_CONFLICT`.
+- Policy fields: `maxExpenseMinor` (nullable integer minor units) and `allowedCategories` (empty means unrestricted). OWNER, ADMIN, and FINANCE_MANAGER roles may manage policies.
+- Expense submission evaluates the current policy and stores an immutable `policyVersion` plus structured `policyFlags` snapshot on the expense. An amount above the configured maximum or a category outside the allowlist is flagged for reviewer attention; it is not silently rejected or auto-approved. Later policy edits do not rewrite historical evaluations.
+
 ## Required implementation order
 
 1. **Tenant foundation:** organization currency/fiscal calendar, membership persistence, role matrix, server-side role checks, invitation lifecycle, and member administration. PostgreSQL cross-tenant integrity tests now exercise these database constraints; authenticated Clerk end-to-end and route-level tenant-isolation coverage remain release gates.
-2. **Financial core:** versioned corporate budget plans, fiscal periods, department allocations, lifecycle transitions, and immutable revision snapshots are implemented in progress; budget actuals, commitments, receipt metadata, and expense audit expansion remain.
+2. **Financial core:** versioned corporate budget plans, fiscal periods, department allocations, lifecycle transitions, and immutable revision snapshots are implemented in progress; budget actuals and commitments are implemented; versioned expense-policy evaluation and immutable policy snapshots are implemented; receipt metadata/storage and expense audit expansion remain.
 3. **Financial core expansion:** budget actuals and commitments, projects, receipt metadata, and immutable expense audit events.
 4. **Approvals:** configurable approval policies, reviewer routing, versioned decisions, delegation and idempotency.
 5. **Operations:** vendors, notifications, organization settings and activity feed.
