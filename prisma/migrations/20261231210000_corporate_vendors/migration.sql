@@ -62,6 +62,9 @@ ALTER TABLE "Expense" ADD CONSTRAINT "Expense_vendor_fkey" FOREIGN KEY ("vendorI
 
 CREATE FUNCTION enforce_corporate_vendor_tenant() RETURNS trigger AS $$
 BEGIN
+  IF TG_OP = 'UPDATE' AND NEW."organizationId" <> OLD."organizationId" THEN
+    RAISE EXCEPTION 'Vendor organization ownership is immutable' USING ERRCODE='23514';
+  END IF;
   IF TG_OP = 'INSERT' AND NOT EXISTS (
     SELECT 1 FROM "organization_members" m
     WHERE m."organizationId"=NEW."organizationId" AND m."userId"=NEW."createdById" AND m."status"='ACTIVE'
@@ -81,6 +84,9 @@ CREATE TRIGGER corporate_vendor_tenant_guard BEFORE INSERT OR UPDATE OF "organiz
 
 CREATE FUNCTION enforce_corporate_expense_vendor_tenant() RETURNS trigger AS $$
 BEGIN
+  IF NEW."vendorId" IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtext(NEW."vendorId"));
+  END IF;
   IF NEW."vendorId" IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM "corporate_vendors" v
     WHERE v."id"=NEW."vendorId" AND v."organizationId"=NEW."organizationId" AND v."status"='ACTIVE'
