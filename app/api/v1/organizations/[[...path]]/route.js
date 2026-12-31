@@ -501,14 +501,6 @@ async function route(request, path) {
     (!query.get("departmentId") || e.departmentId === query.get("departmentId")) &&
     (!q || `${e.id} ${e.merchant} ${e.category} ${e.businessPurpose} ${e.department.name}`.toLowerCase().includes(q));
 
-  if (resource === "budgets") {
-    const plans = await db.budgetPlan.findMany({
-      where: { organizationId },
-      include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } },
-      orderBy: [{ fiscalYear: "desc" }, { createdAt: "desc" }],
-    });
-    return { data: plans.map(budgetPlanDto), meta };
-  }
   if (resource === "budgets" && id) {
     const plan = await db.budgetPlan.findFirst({
       where: { id, organizationId },
@@ -519,6 +511,14 @@ async function route(request, path) {
       version: revision.version, totalMinor: Number(revision.totalMinor), allocations: revision.allocations,
       reason: revision.reason, actorId: revision.actorId, createdAt: revision.createdAt,
     })) } };
+  }
+  if (resource === "budgets") {
+    const plans = await db.budgetPlan.findMany({
+      where: { organizationId },
+      include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } },
+      orderBy: [{ fiscalYear: "desc" }, { createdAt: "desc" }],
+    });
+    return { data: plans.map(budgetPlanDto), meta };
   }
 
   if (resource === "departments") {
