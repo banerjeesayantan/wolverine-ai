@@ -1,0 +1,136 @@
+import { afterAll, describe, expect, it } from "vitest";
+import pg from "pg";
+import { randomUUID } from "node:crypto";
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
+
+async function fixture(run) {
+  const client = await pool.connect();
+  const ids = {
+    userA: randomUUID(), userB: randomUUID(),
+    orgA: randomUUID(), orgB: randomUUID(),
+    memberA: randomUUID(), memberB: randomUUID(),
+    deptA: randomUUID(), deptB: randomUUID(),
+    budgetA: randomUUID(),
+  };
+  try {
+    await client.query("BEGIN");
+    for (const [key, suffix] of [["userA", "a"], ["userB", "b"]]) {
+      await client.query(
+        'INSERT INTO "users" ("id", "clerkUserId", "email", "updatedAt") VALUES ($1, $2, $3, NOW())',
+        [ids[key], `tenant-${suffix}-${ids[key]} `, `tenant-${suffix}-${ids[key]}@example.test`],
+      );
+    }
+    await client.query('INSERT INTO "Organization" ("id", "ownerId", "name") VALUES ($1, $2, $3), ($4, $5, $6)', [
+      ids.orgA, ids.userA, "Tenant A", ids.orgB, ids.userB, "Tenant B",
+    ]);
+    await client.query(
+      'INSERT INTO "organization_members" ("id", "organizationId", "userId", "role", "status", "updatedAt") VALUES ($1,$2,$3,\'OWNER\',\'ACTIVE\',NOW()),($4,$5,$6,\'OWNER\',\'ACTIVE\',NOW())',
+      [ids.memberA, ids.orgA, ids.userA, ids.memberB, ids.orgB, ids.userB],
+    );
+    await client.query(
+      'INSERT INTO "Department" ("id", "organizationId", "name", "budgetMinor") VALUES ($1,$2,$3,100000),($4,$5,$6,100000)',
+      [ids.deptA, ids.orgA, "A Department", ids.deptB, ids.orgB, "B Department"],
+    );
+    await client.query(
+      'INSERT INTO "corporate_budget_plans" ("id","organizationId","name","fiscalYear","periodStart","periodEnd","currency","totalMinor","status","version","idempotencyKey","createdById","updatedAt") VALUES ($1,$2,$3,2027,NOW(),NOW()+INTERVAL \'1 year\',\'USD\',100000,\'DRAFT\',1,$4,$5,NOW())',
+      [ids.budgetA, ids.orgA, "A Budget", `budget-${ids.budgetA}`, ids.userA],
+    );
+    await run(client, ids);
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+}
+
+async function expectConstraintViolation(client, sql, params, constraint) {
+  await client.query("SAVEPOINT tenant_check");
+  try {
+    await client.query(sql, params);
+    throw new Error(`Expected constraint ${constraint} to reject the write`);
+  } catch (error) {
+    if (error.message?.startsWith("Expected constraint")) throw error;
+    expect(error.code).toBe("23514");
+    expect(error.constraint).toBe(constraint);
+  } finally {
+    await client.query("ROLLBACK TO SAVEPOINT tenant_check");
+    await client.query("RELEASE SAVEPOINT tenant_check");
+  }
+}
+
+describe("corporate tenant integrity constraints", () => {
+  it("rejects an expense that references another organization's department", async () => {
+    await fixture(async (c, ids) => {
+      await expectConstraintViolation(c,
+        'INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,\'Merchant\',\'Travel\',\'Client visit\',NOW(),\'USD\',1000,$5,NOW())',
+        [randomUUID(), ids.orgA, ids.deptB, ids.userA, randomUUID()],
+        "expense_department_same_organization",
+      );
+    });
+  });
+
+  it("rejects an expense submitted by a user who is not an active member of its organization", async () => {
+    await fixture(async (c, ids) => {
+      await expectConstraintViolation(c,
+        'INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,\'Merchant\',\'Travel\',\'Client visit\',NOW(),\'USD\',1000,$5,NOW())',
+        [randomUUID(), ids.orgA, ids.deptA, ids.userB, randomUUID()],
+        "expense_submitter_active_member",
+      );
+    });
+  });
+
+  it("rejects an approval event whose actor belongs to another organization", async () => {
+    await fixture(async (c, ids) => {
+      const expenseId = randomUUID();
+      await c.query(
+        'INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,\'Merchant\',\'Travel\',\'Client visit\',NOW(),\'USD\',1000,$5,NOW())',
+        [expenseId, ids.orgA, ids.deptA, ids.userA, randomUUID()],
+      );
+      await expectConstraintViolation(c,
+        'INSERT INTO "ExpenseEvent" ("id","expenseId","actorId","decision","reason","idempotencyKey") VALUES ($1,$2,$3,\'APPROVED\',\'Reviewed\',$4)',
+        [randomUUID(), expenseId, ids.userB, randomUUID()],
+        "expense_event_actor_same_organization",
+      );
+    });
+  });
+
+  it("rejects a budget allocation to a department in another organization", async () => {
+    await fixture(async (c, ids) => {
+      await expectConstraintViolation(c,
+        'INSERT INTO "corporate_budget_allocations" ("id","budgetPlanId","departmentId","allocatedMinor","updatedAt") VALUES ($1,$2,$3,1000,NOW())',
+        [randomUUID(), ids.budgetA, ids.deptB],
+        "budget_allocation_same_organization",
+      );
+    });
+  });
+
+  it("rejects budget revisions written by a user outside the budget organization", async () => {
+    await fixture(async (c, ids) => {
+      await expectConstraintViolation(c,
+        'INSERT INTO "corporate_budget_revisions" ("id","budgetPlanId","version","action","totalMinor","allocations","snapshot","reason","actorId","idempotencyKey") VALUES ($1,$2,1,\'CREATE\',100000,\'[]\'::jsonb,\'{}\'::jsonb,\'Initial\',$3,$4)',
+        [randomUUID(), ids.budgetA, ids.userB, randomUUID()],
+        "budget_revision_actor_same_organization",
+      );
+    });
+  });
+
+  it("allows valid same-organization expense and budget writes", async () => {
+    await fixture(async (c, ids) => {
+      const expenseId = randomUUID();
+      await c.query(
+        'INSERT INTO "Expense" ("id","organizationId","departmentId","employeeId","merchant","category","businessPurpose","expenseDate","currency","amountMinor","idempotencyKey","updatedAt") VALUES ($1,$2,$3,$4,\'Merchant\',\'Travel\',\'Client visit\',NOW(),\'USD\',1000,$5,NOW())',
+        [expenseId, ids.orgA, ids.deptA, ids.userA, randomUUID()],
+      );
+      await c.query(
+        'INSERT INTO "ExpenseEvent" ("id","expenseId","actorId","decision","reason","idempotencyKey") VALUES ($1,$2,$3,\'APPROVED\',\'Reviewed\',$4)',
+        [randomUUID(), expenseId, ids.userA, randomUUID()],
+      );
+      await c.query(
+        'INSERT INTO "corporate_budget_allocations" ("id","budgetPlanId","departmentId","allocatedMinor","updatedAt") VALUES ($1,$2,$3,1000,NOW())',
+        [randomUUID(), ids.budgetA, ids.deptA],
+      );
+    });
+  });
+});
+
+afterAll(async () => pool.end());
