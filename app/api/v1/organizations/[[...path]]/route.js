@@ -642,14 +642,15 @@ async function route(request, path) {
           defaultCurrency, riskLevel, idempotencyKey, createdById: user.id, updatedById: user.id,
         },
       });
-      const sameRequest = vendor.code === data.code && vendor.name === data.name &&
-        vendor.legalName === (data.legalName ?? null) && vendor.category === data.category &&
-        vendor.email === (data.email ?? null) && vendor.phone === (data.phone ?? null) &&
-        vendor.website === (data.website ?? null) && vendor.paymentTermsDays === data.paymentTermsDays &&
-        vendor.defaultCurrency === defaultCurrency && vendor.riskLevel === riskLevel;
-      if (!sameRequest) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different vendor.");
       const eventKey = `create:${idempotencyKey}`;
       const event = await tx.corporateVendorEvent.findUnique({ where: { vendorId_idempotencyKey: { vendorId: vendor.id, idempotencyKey: eventKey } } });
+      const original = event?.snapshot || corporateVendorDto(vendor);
+      const sameRequest = original.code === data.code && original.name === data.name &&
+        original.legalName === (data.legalName ?? null) && original.category === data.category &&
+        original.email === (data.email ?? null) && original.phone === (data.phone ?? null) &&
+        original.website === (data.website ?? null) && original.paymentTermsDays === data.paymentTermsDays &&
+        original.defaultCurrency === defaultCurrency && original.riskLevel === riskLevel;
+      if (!sameRequest) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different vendor.");
       if (!event) await tx.corporateVendorEvent.create({
         data: { vendorId: vendor.id, actorId: user.id, action: "CREATE", reason: "Vendor created", version: 1, snapshot: corporateVendorDto(vendor), idempotencyKey: eventKey },
       });
