@@ -216,10 +216,11 @@ async function loadBudgetUsage(plan) {
 }
 
 function expenseDto(e) {
-  const { idempotencyKey, department, employee, events, approvalAssignments, ...rest } = e;
+  const { idempotencyKey, department, employee, events, approvalAssignments, vendor, ...rest } = e;
   return {
     ...rest,
     employeeId: e.employeeId,
+    vendor: vendor ? { id: vendor.id, code: vendor.code, name: vendor.name, status: vendor.status } : null,
     amountMinor: minorDto(e.amountMinor),
     receipt: e.receipt ? { state: "available", fileId: e.receipt.id, fileName: e.receipt.fileName, contentType: e.receipt.contentType, sizeBytes: e.receipt.sizeBytes, uploadedAt: e.receipt.createdAt } : { state: "missing", fileId: null, fileName: null, contentType: null, sizeBytes: null },
     policyVersion: e.policyVersion ?? 0,
@@ -231,7 +232,9 @@ function approvalDto(e) {
   return {
     id: e.id, organizationId: e.organizationId, type: "expense", title: e.merchant,
     requester: { userId: e.employeeId, displayName: e.employee?.name || e.employee?.email || "Workspace member" },
-    departmentId: e.departmentId, departmentName: e.department.name, assignedReviewer: (() => { const active = e.approvalAssignments?.find((a) => a.status === "ACTIVE"); return active ? { userId: active.reviewerId, name: active.reviewer?.name || active.reviewer?.email || "Workspace reviewer", assignedAt: active.createdAt } : null; })(),
+    departmentId: e.departmentId, departmentName: e.department.name,
+    vendor: e.vendor ? { id: e.vendor.id, code: e.vendor.code, name: e.vendor.name, status: e.vendor.status } : null,
+    assignedReviewer: (() => { const active = e.approvalAssignments?.find((a) => a.status === "ACTIVE"); return active ? { userId: active.reviewerId, name: active.reviewer?.name || active.reviewer?.email || "Workspace reviewer", assignedAt: active.createdAt } : null; })(),
     amount: { amountMinor: minorDto(e.amountMinor), currency: e.currency },
     businessPurpose: e.businessPurpose, submittedAt: e.createdAt,
     status: e.status === "flagged" ? "changes_requested" : e.status === "in_review" ? "pending" : e.status,
@@ -249,7 +252,7 @@ async function review(request, user, organizationId, expenseId) {
   const version = body.expectedVersion ?? body.version;
   if (!key || version === undefined) throw new ApiError(400, "INVALID_DECISION", "Version and idempotency key are required.");
   const where = { id: expenseId, organizationId };
-  const include = { department: true, employee: true, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } } };
+  const include = { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } } };
   return db.$transaction(async (tx) => {
     if (!(await tx.expense.findFirst({ where }))) throw new ApiError(404, "NOT_FOUND", "Expense not found.");
     let event = await tx.expenseEvent.findUnique({ where: { expenseId_idempotencyKey: { expenseId, idempotencyKey: key } } });
@@ -1081,6 +1084,7 @@ async function route(request, path) {
       where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
       update: {},
       create: { ...data, amountMinor, organizationId, idempotencyKey, currency, employeeId: user.id, policyVersion: policy?.version ?? 0, policyFlags },
+      include: { vendor: { select: { id: true, code: true, name: true, status: true } } },
     });
     const sameRequest =
       saved.employeeId === user.id &&
@@ -1180,7 +1184,7 @@ async function route(request, path) {
   if (["departments", "expenses", "approvals", "overview"].includes(resource)) {
     [departments, expenses] = await Promise.all([
       db.department.findMany({ where, orderBy: { name: "asc" } }),
-      db.expense.findMany({ where, include: { department: true, employee: true, receipt: { select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } } }, orderBy: { createdAt: "desc" } }),
+      db.expense.findMany({ where, include: { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, receipt: { select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } } }, orderBy: { createdAt: "desc" } }),
     ]);
   }
   const meta = { currency, asOf: new Date() };
