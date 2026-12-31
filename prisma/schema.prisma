@@ -39,6 +39,9 @@ model User {
   ownedCorporateProjects CorporateProject[] @relation("CorporateProjectOwner")
   createdProjectBudgets CorporateProjectBudget[] @relation("CorporateProjectBudgetCreator")
   createdProjectBudgetRevisions CorporateProjectBudgetRevision[] @relation("CorporateProjectBudgetRevisionActor")
+  createdCorporateVendors CorporateVendor[] @relation("CorporateVendorCreator")
+  updatedCorporateVendors CorporateVendor[] @relation("CorporateVendorUpdater")
+  corporateVendorEvents CorporateVendorEvent[]
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -294,6 +297,7 @@ model Organization {
   notifications          CorporateNotification[]
   projects                CorporateProject[]
   projectBudgets          CorporateProjectBudget[]
+  vendors                 CorporateVendor[]
 }
 
 model OrganizationMember {
@@ -376,9 +380,12 @@ model Expense {
   approvalAssignments CorporateApprovalAssignment[]
   projectId       String?
   project         CorporateProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  vendorId        String?
+  vendor          CorporateVendor? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
 
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, projectId, expenseDate])
+  @@index([organizationId, vendorId, expenseDate])
 }
 
 model CorporateExpensePolicy {
@@ -690,4 +697,69 @@ model CorporateProjectBudgetRevision {
   @@unique([budgetId, idempotencyKey])
   @@index([budgetId, createdAt])
   @@map("corporate_project_budget_revisions")
+}
+
+
+enum CorporateVendorStatus {
+  ACTIVE
+  INACTIVE
+  UNDER_REVIEW
+  BLOCKED
+}
+
+enum CorporateVendorRiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+model CorporateVendor {
+  id               String   @id @default(uuid())
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  code             String   @db.VarChar(80)
+  name             String   @db.VarChar(200)
+  legalName        String?  @db.VarChar(200)
+  category         String   @db.VarChar(80)
+  email            String?  @db.VarChar(320)
+  phone            String?  @db.VarChar(50)
+  website          String?  @db.VarChar(2048)
+  paymentTermsDays Int      @default(30)
+  defaultCurrency  String   @db.VarChar(3)
+  status           CorporateVendorStatus @default(ACTIVE)
+  riskLevel        CorporateVendorRiskLevel @default(LOW)
+  version          Int      @default(1)
+  idempotencyKey   String
+  createdById      String
+  createdBy        User @relation("CorporateVendorCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById      String
+  updatedBy        User @relation("CorporateVendorUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  expenses         Expense[]
+  events           CorporateVendorEvent[]
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([organizationId, code])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, status, category])
+  @@map("corporate_vendors")
+}
+
+model CorporateVendorEvent {
+  id             String   @id @default(uuid())
+  vendorId       String
+  vendor         CorporateVendor @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  actorId        String
+  actor          User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  action         String
+  reason         String   @db.VarChar(500)
+  version        Int
+  snapshot       Json
+  idempotencyKey String
+  createdAt      DateTime @default(now())
+
+  @@unique([vendorId, version])
+  @@unique([vendorId, idempotencyKey])
+  @@index([vendorId, createdAt])
+  @@map("corporate_vendor_events")
 }
