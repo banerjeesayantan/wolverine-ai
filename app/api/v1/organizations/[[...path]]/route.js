@@ -614,23 +614,23 @@ async function route(request, path) {
   if (write && resource === "projects" && id && action === "status") {
     if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot change project status.");
     const { status, expectedVersion } = projectStatusInput.parse(await request.json());
-    const current = await db.corporateProject.findFirst({ where: { id, organizationId }, select: { id: true, status: true, version: true } });
-    if (!current) throw new ApiError(404, "NOT_FOUND", "Project not found.");
-    const transitions = { PLANNED: ["ACTIVE", "CANCELLED"], ACTIVE: ["ON_HOLD", "COMPLETED", "CANCELLED"], ON_HOLD: ["ACTIVE", "CANCELLED"], COMPLETED: [], CANCELLED: [] };
-    if (!transitions[current.status].includes(status)) throw new ApiError(409, "INVALID_PROJECT_STATE", "This project status transition is not allowed.");
-    if (["COMPLETED", "CANCELLED"].includes(status)) {
-      const activeBudget = await db.corporateProjectBudget.findFirst({ where: { projectId: id, organizationId, status: "ACTIVE" }, select: { id: true } });
-      if (activeBudget) throw new ApiError(409, "ACTIVE_PROJECT_BUDGET", "Close active project budgets before completing or cancelling the project.");
-    }
-    const project = await db.corporateProject.updateMany({ where: { id, organizationId, version: expectedVersion }, data: { status, version: { increment: 1 } } });
-    if (!project.count) {
-      const exists = await db.corporateProject.findFirst({ where: { id, organizationId }, select: { id: true } });
-      if (!exists) throw new ApiError(404, "NOT_FOUND", "Project not found.");
-      throw new ApiError(409, "VERSION_CONFLICT", "Project changed. Refresh before changing its status.");
-    }
+    await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+      const current = await tx.corporateProject.findFirst({ where: { id, organizationId }, select: { id: true, status: true, version: true } });
+      if (!current) throw new ApiError(404, "NOT_FOUND", "Project not found.");
+      const transitions = { PLANNED: ["ACTIVE", "CANCELLED"], ACTIVE: ["ON_HOLD", "COMPLETED", "CANCELLED"], ON_HOLD: ["ACTIVE", "CANCELLED"], COMPLETED: [], CANCELLED: [] };
+      if (!transitions[current.status].includes(status)) throw new ApiError(409, "INVALID_PROJECT_STATE", "This project status transition is not allowed.");
+      if (["COMPLETED", "CANCELLED"].includes(status)) {
+        const activeBudget = await tx.corporateProjectBudget.findFirst({ where: { projectId: id, organizationId, status: "ACTIVE" }, select: { id: true } });
+        if (activeBudget) throw new ApiError(409, "ACTIVE_PROJECT_BUDGET", "Close active project budgets before completing or cancelling the project.");
+      }
+      const changed = await tx.corporateProject.updateMany({ where: { id, organizationId, version: expectedVersion }, data: { status, version: { increment: 1 } } });
+      if (!changed.count) throw new ApiError(409, "VERSION_CONFLICT", "Project changed. Refresh before changing its status.");
+    });
     const saved = await db.corporateProject.findFirst({ where: { id, organizationId }, include: { department: true, owner: true, budgets: { orderBy: { fiscalYear: "desc" }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } } } });
     return { data: corporateProjectDto(saved) };
   }
+
   if (write && resource === "project-budgets" && !id) {
     if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage project budgets.");
     const key = request.headers.get("idempotency-key");
@@ -644,7 +644,7 @@ async function route(request, path) {
     if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "Project not found in this organization.");
     if (project.status === "CANCELLED") throw new ApiError(409, "PROJECT_CANCELLED", "A cancelled project cannot receive a budget.");
     const result = await db.$transaction(async tx => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${project.id + ":" + data.fiscalYear}))`;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${project.id}))`;
       const replay = await tx.corporateProjectBudget.findUnique({ where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } }, include: { revisions: { orderBy: { version: "desc" }, take: 1 } } });
       if (replay) {
         if (replay.projectId !== project.id || replay.fiscalYear !== data.fiscalYear || replay.totalMinor !== BigInt(data.totalMinor) || replay.periodStart.getTime() !== data.periodStart.getTime() || replay.periodEnd.getTime() !== data.periodEnd.getTime()) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different project budget.");
