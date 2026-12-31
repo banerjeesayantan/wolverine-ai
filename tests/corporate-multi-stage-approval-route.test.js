@@ -119,6 +119,29 @@ describe("corporate multi-stage approval decisions", () => {
     });
   });
 
+  it("prevents the expense submitter from reviewing their own expense", async () => {
+    mocks.findExpense.mockResolvedValue({
+      id: expenseId,
+      organizationId,
+      employeeId: user.id,
+    });
+
+    const response = await POST(
+      new Request(`http://localhost/api/v1/organizations/${organizationId}/approvals/${expenseId}/decision`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": "self-review" },
+        body: JSON.stringify({ decision: "approve", reason: "Reviewed", expectedVersion: 1 }),
+      }),
+      context,
+    );
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      error: { code: "SELF_REVIEW_NOT_ALLOWED" },
+    });
+    expect(mocks.findEvent).not.toHaveBeenCalled();
+  });
+
   it("does not allow an approver to decide a finance-manager stage", async () => {
     mocks.findStep.mockReset().mockResolvedValue({
       id: "step-finance", sequence: 2, requiredRole: "FINANCE_MANAGER",
