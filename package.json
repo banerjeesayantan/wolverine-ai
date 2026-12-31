@@ -10,7 +10,8 @@
     "email": "email dev",
     "postinstall": "prisma generate",
     "test": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.mjs"
+    "test:integration": "vitest run --config vitest.integration.config.mjs",
+    "test:e2e:corporate": "vitest run --config vitest.e2e.config.mjs"
   },
   "dependencies": {
     "@arcjet/next": "^1.0.0-alpha.34",
