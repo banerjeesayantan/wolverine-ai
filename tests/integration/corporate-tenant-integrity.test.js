@@ -154,6 +154,30 @@ describe("corporate tenant integrity constraints", () => {
     });
   });
 
+  it("stores notifications only for active members of the same organization", async () => {
+    await fixture(async (client, ids) => {
+      await client.query(
+        'INSERT INTO "corporate_notifications" ("id","organizationId","recipientId","actorId","type","title","body","dedupeKey","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())',
+        [randomUUID(), ids.orgA, ids.userA, ids.userA, "expense_decision", "Expense updated", "Your expense was reviewed.", randomUUID()],
+      );
+      await client.query("SAVEPOINT notification_tenant_check");
+      try {
+        await client.query(
+          'INSERT INTO "corporate_notifications" ("id","organizationId","recipientId","actorId","type","title","body","dedupeKey","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())',
+          [randomUUID(), ids.orgA, ids.userB, ids.userA, "expense_decision", "Cross tenant", "Not allowed.", randomUUID()],
+        );
+        throw new Error("Expected notification tenant guard to reject cross-tenant recipient");
+      } catch (error) {
+        if (error.message?.startsWith("Expected notification tenant")) throw error;
+        expect(error.code).toBe("23514");
+        expect(error.message).toMatch(/active organization member/);
+      } finally {
+        await client.query("ROLLBACK TO SAVEPOINT notification_tenant_check");
+        await client.query("RELEASE SAVEPOINT notification_tenant_check");
+      }
+    });
+  });
+
   it("allows an active same-tenant approver assignment and rejects cross-tenant reviewers", async () => {
     await fixture(async (client, ids) => {
       const reviewerId = randomUUID();
