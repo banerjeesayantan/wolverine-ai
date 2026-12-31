@@ -105,15 +105,15 @@ async function route(request, path) {
   if (write) await enforceRateLimit(clerkUserId);
 
   // Preserve the legacy owner workspace while recording explicit membership for every access.
-  const organization = await db.organization.upsert({
+  const legacyOrganization = await db.organization.upsert({
     where: { ownerId: user.id },
     update: {},
     create: { ownerId: user.id, name: `${user.name || "My"} workspace`, currency: user.baseCurrency },
   });
   await db.organizationMember.upsert({
-    where: { organizationId_userId: { organizationId: organization.id, userId: user.id } },
-    update: {},
-    create: { organizationId: organization.id, userId: user.id, role: "OWNER", status: "ACTIVE" },
+    where: { organizationId_userId: { organizationId: legacyOrganization.id, userId: user.id } },
+    update: { role: "OWNER", status: "ACTIVE" },
+    create: { organizationId: legacyOrganization.id, userId: user.id, role: "OWNER", status: "ACTIVE" },
   });
 
   const memberships = await db.organizationMember.findMany({
