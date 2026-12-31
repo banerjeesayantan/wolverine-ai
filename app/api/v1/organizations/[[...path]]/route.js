@@ -8,6 +8,7 @@ import { canManageDepartments, canManageMembers, canSubmitExpenses, canDecideExp
 import { sendEmail } from "@/lib/email/send-email";
 import { stableJson, budgetAllocationTotal, summarizeBudgetUsage, safeMinorNumber } from "@/lib/corporate/budgets";
 import { evaluateExpensePolicy } from "@/lib/corporate/expense-policy";
+import { summarizeProjectBudgetUsage } from "@/lib/corporate/project-budgets";
 import { validateReceiptUpload } from "@/lib/security/file-validation";
 
 function corsHeaders(request) {
@@ -136,12 +137,14 @@ async function loadProjectBudgetUsage(budget) {
       status: { in: ["approved", "pending", "in_review", "flagged"] } },
     select: { amountMinor: true, status: true },
   });
-  const actual = expenses.filter(e => e.status === "approved").reduce((n,e) => n + BigInt(e.amountMinor), 0n);
-  const committed = expenses.filter(e => ["pending","in_review","flagged"].includes(e.status)).reduce((n,e) => n + BigInt(e.amountMinor), 0n);
-  return { actualMinor: minorDto(actual), committedMinor: minorDto(committed),
-    remainingMinor: minorDto(BigInt(budget.totalMinor)-actual-committed),
-    utilizationPercent: pct(minorDto(actual), minorDto(budget.totalMinor)),
-    expenseCount: expenses.length };
+  const usage = summarizeProjectBudgetUsage(budget.totalMinor, expenses);
+  return {
+    actualMinor: minorDto(usage.actualMinor),
+    committedMinor: minorDto(usage.committedMinor),
+    remainingMinor: minorDto(usage.remainingMinor),
+    utilizationPercent: usage.utilizationPercent,
+    expenseCount: usage.expenseCount,
+  };
 }
 
 async function loadBudgetUsage(plan) {
