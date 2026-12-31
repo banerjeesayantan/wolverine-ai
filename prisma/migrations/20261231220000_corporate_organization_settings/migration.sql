@@ -15,7 +15,7 @@ CREATE TABLE "corporate_organization_settings_events" (
   CONSTRAINT "corporate_organization_settings_events_organizationId_fkey"
     FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT "corporate_organization_settings_events_actorId_fkey"
-    FOREIGN KEY ("actorId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    FOREIGN KEY ("actorId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "corporate_organization_settings_events_version_check" CHECK ("version" > 0),
   CONSTRAINT "corporate_organization_settings_events_reason_check" CHECK (length(trim("reason")) > 0)
 );
