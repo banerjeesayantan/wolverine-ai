@@ -23,6 +23,7 @@ model User {
   riskAlerts    RiskAlert[]
   agentRuns     AgentExecution[]
   approvals     AgentApproval[]
+  organizations Organization[]
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -257,4 +258,60 @@ enum ApprovalStatus {
   APPROVED
   REJECTED
   EXPIRED
+}
+
+model Organization {
+  id          String       @id @default(uuid())
+  ownerId     String       @unique
+  owner       User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name        String
+  departments Department[]
+  expenses    Expense[]
+}
+
+model Department {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  budgetMinor    BigInt
+  expenses       Expense[]
+
+  @@unique([organizationId, name])
+}
+
+model Expense {
+  id              String         @id @default(uuid())
+  organizationId  String
+  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  departmentId    String
+  department      Department     @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  employeeId      String
+  merchant        String
+  category        String
+  businessPurpose String
+  expenseDate     DateTime
+  currency        String
+  amountMinor     BigInt
+  status          String         @default("pending")
+  version         Int            @default(1)
+  idempotencyKey  String
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  events          ExpenseEvent[]
+
+  @@unique([organizationId, idempotencyKey])
+}
+
+model ExpenseEvent {
+  id             String   @id @default(uuid())
+  expenseId      String
+  expense        Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  actorId        String
+  decision       String
+  reason         String
+  idempotencyKey String
+  createdAt      DateTime @default(now())
+
+  @@unique([expenseId, idempotencyKey])
 }
