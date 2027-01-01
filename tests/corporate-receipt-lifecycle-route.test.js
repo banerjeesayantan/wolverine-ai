@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   expenseFindFirst: vi.fn(),
   receiptDeleteMany: vi.fn(),
   receiptEventCreate: vi.fn(),
+  cleanupEnqueue: vi.fn(),
   transaction: vi.fn(),
   requireApiUser: vi.fn(),
   enforceRateLimit: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock("@/lib/prisma", () => ({
 vi.mock("@/lib/auth/require-api-user", () => ({ requireApiUser: mocks.requireApiUser }));
 vi.mock("@/lib/security/rate-limit", () => ({ enforceRateLimit: mocks.enforceRateLimit }));
 vi.mock("@/lib/email/send-email", () => ({ sendEmail: vi.fn() }));
+vi.mock("@/lib/corporate/receipt-object-cleanup", () => ({ enqueueCorporateReceiptObjectCleanup: mocks.cleanupEnqueue }));
 
 import { POST } from "@/app/api/v1/organizations/[[...path]]/route";
 
@@ -61,6 +63,7 @@ describe("corporate receipt lifecycle route", () => {
     });
     mocks.receiptDeleteMany.mockResolvedValue({ count: 1 });
     mocks.receiptEventCreate.mockResolvedValue({ id: "receipt-event-1" });
+    mocks.cleanupEnqueue.mockResolvedValue({ count: 1 });
     mocks.transaction.mockImplementation(async (callback) => callback({
       corporateExpenseReceipt: { deleteMany: mocks.receiptDeleteMany },
       corporateExpenseReceiptEvent: { create: mocks.receiptEventCreate },
@@ -83,6 +86,24 @@ describe("corporate receipt lifecycle route", () => {
         fileName: receipt.fileName, sha256: receipt.sha256,
         storageProvider: "database", objectKey: null,
       }),
+    });
+  });
+
+  it("enqueues R2 object deletion in the same transaction as the immutable deleted event", async () => {
+    const objectKey = `corporate/${organizationId}/expenses/${expenseId}/123e4567-e89b-12d3-a456-426614174000`;
+    mocks.expenseFindFirst.mockResolvedValue({
+      id: expenseId, employeeId: "expense-submitter",
+      receipt: { ...receipt, storageProvider: "r2", objectKey },
+    });
+
+    const response = await POST(makeRequest(), context);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      data: { state: "deleted", storageCleanup: "pending" },
+    });
+    expect(mocks.cleanupEnqueue).toHaveBeenCalledWith(expect.anything(), {
+      organizationId, objectKey,
     });
   });
 
