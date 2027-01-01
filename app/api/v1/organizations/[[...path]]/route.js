@@ -622,7 +622,7 @@ async function route(request, path) {
       },
     });
     if (proposal.payloadHash !== payloadHash || proposal.targetId !== budget.id || proposal.reason !== body.reason
-      || proposal.expectedVersion !== body.expectedVersion || proposal.actionType !== body.actionType) {
+      || proposal.expectedVersion !== body.expectedVersion || proposal.actionType !== body.actionType || proposal.proposedById !== user.id) {
       throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different AI action.");
     }
     return { data: corporateAIActionProposalDto(proposal) };
@@ -665,6 +665,16 @@ async function route(request, path) {
           data: { status: "EXPIRED", decidedById: user.id, decisionReason: "Proposal expired before execution." },
         });
         return { proposal: await tx.corporateAIActionProposal.findFirst({ where: { id, organizationId } }), terminal: true, expired: true };
+      }
+      const verifiedPayloadHash = hashCorporateAIActionPayload({
+        actionType: lockedProposal.actionType,
+        budgetPlanId: lockedProposal.targetId,
+        expectedVersion: lockedProposal.expectedVersion,
+        payload: lockedProposal.payload,
+        reason: lockedProposal.reason,
+      });
+      if (verifiedPayloadHash !== lockedProposal.payloadHash) {
+        throw new ApiError(409, "PROPOSAL_INTEGRITY_FAILED", "The stored AI action proposal failed its integrity check.");
       }
       const budget = await tx.budgetPlan.findFirst({
         where: { id: lockedProposal.targetId, organizationId },
