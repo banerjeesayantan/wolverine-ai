@@ -42,17 +42,17 @@ Implemented on stacked draft PR #21 (`feat/corporate-scheduled-reports`), based 
 
 Gate: no unbounded synchronous exports; deterministic UTC scheduling; concurrency-safe jobs; migration/integration CI passes.
 
-## 3. Evidence-backed corporate financial insights — IMPLEMENTATION PUSHED; VERIFICATION PENDING
+## 3. Evidence-backed corporate financial insights — CI PASSED; INTEGRATION PENDING
 Branch `feat/corporate-financial-insights` adds a deterministic insight engine and `GET /api/v1/organizations/:organizationId/reports/insights?from=YYYY-MM-DD&to=YYYY-MM-DD`. It compares approved expense-category totals with the immediately preceding equal-length period, requires at least two approved expenses in each comparable period, emits changes of at least 20%, and includes exact minor-unit amounts as decimal strings, counts, period boundaries, currency, and the calculation rule. New-category spend is surfaced only when there are at least two approved expenses and no prior approved spend. Reads are restricted to OWNER, ADMIN, and FINANCE_MANAGER and every aggregate is organization/currency scoped. No AI-generated causal claims, personal-finance data, FX conversion, or persistence are introduced.
 
-Remaining: verify unit tests and full CI, add authenticated route-level role/tenant tests, and review edge cases for date boundaries and category aggregation.
+CI passed on PR #22 head `f54ebf0d` (run 53094920723). Route-level role/tenant/date tests are included. Remaining: integrate the stacked PR chain in order, apply migrations where applicable, and execute protected authenticated preview E2E; no authenticated production readiness is claimed.
 
 Gate: every numeric claim is reproducible from organization-scoped corporate data; no personal-finance data, invented figures, implicit FX conversion, or unsupported causal claims.
 
-## 4. Approval-gated AI actions — NOT STARTED
-Inspect `lib/corporate/permissions.js`, expense/multi-stage approvals, audit events, notification outbox, and idempotency tests.
+## 4. Approval-gated AI actions — IMPLEMENTATION PUSHED; VERIFICATION PENDING
+Branch `feat/corporate-ai-action-approvals` adds a durable `CorporateAIActionProposal` model and migration, canonical payload hashing, and organization-scoped proposal/list/decision routes. The first supported action is a budget allocation adjustment. An active expense submitter may propose against a specific budget version; only OWNER, ADMIN, or FINANCE_MANAGER may approve/reject, and the proposer cannot decide their own proposal. Approval re-checks budget version and department tenancy, serializes budget lifecycle changes, validates allocation totals, then updates allocations, increments budget version, records an immutable `BudgetRevision`, and marks the proposal EXECUTED in one transaction. Expired and stale proposals are terminalized. No other action types are executable.
 
-Likely addition: `lib/corporate/ai-action-proposals.js`, proposal/decision routes, and durable schema only if existing models cannot represent the lifecycle. Test that AI cannot self-approve, bypass roles, mutate without explicit approval, replay changed payloads under the same idempotency key, or cross organization boundaries.
+Remaining: verify Prisma generation/migration, focused route and helper tests, full CI, tenant boundary tests, and authenticated preview E2E. The migration has not been applied to Neon.
 
 Gate: proposals are explicit, role-checked, versioned, idempotent, transactional, and audited; AI cannot authorize its own consequential action.
 
@@ -79,8 +79,8 @@ Gate: protected Clerk credentials configured outside chat; authenticated E2E act
 |---|---|---|
 | 1. Snapshot API hardening | In progress | PR #20 open; CI passed on inspected head; add route-level security tests. |
 | 2. Scheduled reports/exports | Implementation pushed; CI passed on inspected head | Stacked draft PR #21; migrations not applied to Neon; authenticated preview tests still depend on protected credentials. |
-| 3. Financial insights | Implementation pushed; verification pending | Branch `feat/corporate-financial-insights`; focused unit tests and full CI not yet run. |
-| 4. Approval-gated AI actions | Not started | Requires explicit approval/audit design. |
+| 3. Financial insights | CI passed; integration pending | Draft PR #22 stacked on PR #21; CI run 53094920723 passed, including route tests; protected authenticated E2E still not run. |
+| 4. Approval-gated AI actions | Implementation pushed; verification pending | Branch `feat/corporate-ai-action-approvals`; draft PR creation and CI pending; migration not applied to Neon. |
 | 5. Receipt storage | Blocked externally | Cloudflare R2 activation and preview credentials. |
 | 6. Authenticated release | Blocked externally | Protected Clerk bearer and organization IDs in repository secrets. |
 
