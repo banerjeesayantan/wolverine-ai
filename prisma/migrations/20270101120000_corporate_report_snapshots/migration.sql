@@ -11,7 +11,7 @@ CREATE TABLE "corporate_report_snapshots" (
   "generatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "corporate_report_snapshots_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "corporate_report_snapshots_organizationId_fkey"
-    FOREIGN KEY ("organizationId") REFERENCES "organizations"("id")
+    FOREIGN KEY ("organizationId") REFERENCES "Organization"("id")
     ON DELETE CASCADE ON UPDATE CASCADE
 );
 
