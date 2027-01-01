@@ -13,9 +13,9 @@ CREATE TABLE "corporate_expense_receipt_events" (
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "corporate_expense_receipt_events_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "corporate_expense_receipt_events_organizationId_fkey"
-    FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "corporate_expense_receipt_events_expenseId_fkey"
-    FOREIGN KEY ("expenseId") REFERENCES "expenses"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    FOREIGN KEY ("expenseId") REFERENCES "expenses"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "corporate_expense_receipt_events_actorId_fkey"
     FOREIGN KEY ("actorId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "corporate_expense_receipt_events_action_check"
