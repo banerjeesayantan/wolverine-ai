@@ -48,6 +48,9 @@ model User {
   requestedCorporateIntegrations CorporateIntegrationConnection[] @relation("CorporateIntegrationRequester")
   updatedCorporateIntegrations CorporateIntegrationConnection[] @relation("CorporateIntegrationUpdater")
   corporateIntegrationEvents CorporateIntegrationEvent[] @relation("CorporateIntegrationEventActor")
+  createdCorporateReportSchedules CorporateReportSchedule[] @relation("CorporateReportScheduleCreator")
+  updatedCorporateReportSchedules CorporateReportSchedule[] @relation("CorporateReportScheduleUpdater")
+  corporateReportJobsRequested CorporateReportJob[] @relation("CorporateReportJobRequester")
   decidedCorporateExpenseApprovalSteps CorporateExpenseApprovalStep[] @relation("CorporateExpenseApprovalStepDecider")
   createdCorporateApprovalPolicies CorporateApprovalPolicy[] @relation("CorporateApprovalPolicyCreator")
   updatedCorporateApprovalPolicies CorporateApprovalPolicy[] @relation("CorporateApprovalPolicyUpdater")
@@ -314,6 +317,8 @@ model Organization {
   integrations            CorporateIntegrationConnection[]
   integrationEvents       CorporateIntegrationEvent[]
   reportSnapshots         CorporateReportSnapshot[]
+  reportSchedules         CorporateReportSchedule[]
+  reportJobs               CorporateReportJob[]
   approvalPolicy           CorporateApprovalPolicy?
   expenseApprovalSteps     CorporateExpenseApprovalStep[]
   version                 Int          @default(1)
@@ -1011,4 +1016,89 @@ model CorporateReportSnapshot {
   @@index([organizationId, reportKey, generatedAt])
   @@index([organizationId, periodStart, periodEnd])
   @@map("corporate_report_snapshots")
+}
+
+
+enum CorporateReportScheduleFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+/// Organization-owned schedule for server-generated, immutable report snapshots.
+model CorporateReportSchedule {
+  id             String                           @id @default(uuid())
+  organizationId String
+  organization   Organization                     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reportKey      String                           @db.VarChar(64)
+  frequency      CorporateReportScheduleFrequency
+  timezone       String                           @db.VarChar(64)
+  hour           Int
+  minute         Int
+  weekday        Int?
+  dayOfMonth     Int?
+  nextRunAt      DateTime
+  lastRunAt      DateTime?
+  enabled        Boolean                          @default(true)
+  version        Int                              @default(1)
+  idempotencyKey String
+  createdById    String
+  createdBy      User                             @relation("CorporateReportScheduleCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById    String
+  updatedBy      User                             @relation("CorporateReportScheduleUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  jobs           CorporateReportJob[]
+  createdAt      DateTime                         @default(now())
+  updatedAt      DateTime                         @updatedAt
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([enabled, nextRunAt, id])
+  @@index([organizationId, enabled, nextRunAt])
+  @@map("corporate_report_schedules")
+}
+
+
+enum CorporateReportJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  DEAD
+}
+
+enum CorporateReportJobType {
+  SNAPSHOT
+  EXPORT
+}
+
+model CorporateReportJob {
+  id             String                   @id @default(uuid())
+  organizationId String
+  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  scheduleId     String?
+  schedule       CorporateReportSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  requestedById  String
+  requestedBy    User                     @relation("CorporateReportJobRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  type           CorporateReportJobType
+  reportKey      String                   @db.VarChar(64)
+  timezone       String                   @default("UTC") @db.VarChar(64)
+  periodStart    DateTime
+  periodEnd      DateTime
+  status         CorporateReportJobStatus @default(PENDING)
+  attempts       Int                      @default(0)
+  availableAt    DateTime                 @default(now())
+  lockedUntil    DateTime?
+  lockToken      String?
+  result         Json?
+  resultSha256   String?                  @db.VarChar(64)
+  errorCode      String?                  @db.VarChar(80)
+  completedAt    DateTime?
+  idempotencyKey String
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([status, availableAt, createdAt])
+  @@index([organizationId, status, createdAt])
+  @@index([scheduleId, createdAt])
+  @@map("corporate_report_jobs")
 }

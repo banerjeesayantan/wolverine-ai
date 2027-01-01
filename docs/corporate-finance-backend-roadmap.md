@@ -26,14 +26,14 @@ Add:
 
 Gate: focused tests + full lint/unit/build/Postgres integration CI pass; PR reviewed and remains unmerged pending approval.
 
-## 2. Scheduled reports and bounded export jobs — NOT STARTED
+## 2. Scheduled reports and bounded export jobs — IN PROGRESS (schedule foundation)
 Inspect:
 - `prisma/schema.prisma`, `prisma/migrations/`
 - existing Inngest route/worker and scheduled notification/cleanup conventions
 - `lib/corporate/report-snapshot-service.js`, `lib/corporate/reports.js`
 - organization API route, `tests/`, `tests/integration/`
 
-Likely additions (confirm conventions and schema before coding):
+Started on branch `feat/corporate-scheduled-reports`, based on the current PR #20 head so the snapshot API dependency remains intact. Added the `CorporateReportSchedule` model and migration, plus `lib/corporate/report-schedules.js` validation and `tests/corporate-report-schedules.test.js`. This is only the schedule persistence/validation foundation; no scheduler worker or export-job processing is claimed yet.\n\nLikely additions (confirm conventions and schema before coding):
 - migration and Prisma models for organization-owned schedules/export jobs, only if existing models are insufficient;
 - `lib/corporate/report-schedules.js`;
 - `lib/corporate/report-export-jobs.js`;
@@ -78,7 +78,7 @@ Gate: protected Clerk credentials configured outside chat; authenticated E2E act
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | 1. Snapshot API hardening | In progress | PR #20 open; CI passed on inspected head; add route-level security tests. |
-| 2. Scheduled reports/exports | Not started | After milestone 1. |
+| 2. Scheduled reports/exports | Implementation pushed; CI pending | Stacked draft PR #21; migrations not applied to Neon; verify Prisma, PostgreSQL integration, worker and endpoint tests before merge. |
 | 3. Financial insights | Not started | Requires evidence-backed report contract. |
 | 4. Approval-gated AI actions | Not started | Requires explicit approval/audit design. |
 | 5. Receipt storage | Blocked externally | Cloudflare R2 activation and preview credentials. |
