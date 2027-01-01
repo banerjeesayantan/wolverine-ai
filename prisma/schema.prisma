@@ -313,6 +313,7 @@ model Organization {
   settingsEvents          CorporateOrganizationSettingsEvent[]
   integrations            CorporateIntegrationConnection[]
   integrationEvents       CorporateIntegrationEvent[]
+  reportSnapshots         CorporateReportSnapshot[]
   approvalPolicy           CorporateApprovalPolicy?
   expenseApprovalSteps     CorporateExpenseApprovalStep[]
   version                 Int          @default(1)
@@ -990,4 +991,24 @@ model CorporateVendorEvent {
   @@unique([vendorId, idempotencyKey])
   @@index([vendorId, createdAt])
   @@map("corporate_vendor_events")
+}
+
+
+/// Immutable point-in-time output of a server-generated corporate report.
+model CorporateReportSnapshot {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reportKey      String       @db.VarChar(64)
+  periodStart    DateTime
+  periodEnd      DateTime
+  currency       String       @db.VarChar(3)
+  payload        Json
+  payloadSha256  String       @db.VarChar(64)
+  generatedById  String
+  generatedAt    DateTime     @default(now())
+
+  @@index([organizationId, reportKey, generatedAt])
+  @@index([organizationId, periodStart, periodEnd])
+  @@map("corporate_report_snapshots")
 }
