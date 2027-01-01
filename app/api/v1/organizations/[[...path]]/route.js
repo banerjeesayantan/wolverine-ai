@@ -17,7 +17,7 @@ import { addCorporateReportAmount, createCorporateReportTotals } from "@/lib/cor
 import { getCorporateActivityFeed } from "@/lib/corporate/activity-feed";
 import { deliverCorporateNotification } from "@/lib/corporate/notification-delivery";
 import { toCsv } from "@/lib/corporate/csv";
-import { persistCorporateReportSnapshot } from "@/lib/corporate/report-snapshots";
+import { persistCorporateReportSnapshot } from "@/lib/corporate/report-snapshot-service";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
