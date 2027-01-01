@@ -22,7 +22,7 @@ describe("corporate receipt object cleanup", () => {
     vi.clearAllMocks();
     mocks.findMany.mockResolvedValue([item]);
     mocks.updateMany.mockResolvedValue({ count: 1 });
-    mocks.updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 0 }); // expired final-attempt lease sweep
+    mocks.updateMany.mockResolvedValueOnce({ count: 0 }); // expired final-attempt lease sweep
     mocks.deleteObject.mockResolvedValue(undefined);
   });
 
