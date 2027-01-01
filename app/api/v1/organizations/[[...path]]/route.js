@@ -691,7 +691,7 @@ async function route(request, path) {
     if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot request report exports.");
     const body = z.object({
       reportKey: z.enum(["overview", "department-spend", "project-spend", "vendor-spend", "category-spend"]),
-      from: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       to: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
       idempotencyKey: z.string().trim().min(1).max(200),
     }).strict().parse(await request.json());
