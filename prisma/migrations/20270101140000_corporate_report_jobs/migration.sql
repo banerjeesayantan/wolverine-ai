@@ -8,6 +8,7 @@ CREATE TABLE "corporate_report_jobs" (
   "requestedById" TEXT NOT NULL,
   "type" "CorporateReportJobType" NOT NULL,
   "reportKey" VARCHAR(64) NOT NULL,
+  "timezone" VARCHAR(64) NOT NULL DEFAULT 'UTC',
   "periodStart" TIMESTAMP(3) NOT NULL,
   "periodEnd" TIMESTAMP(3) NOT NULL,
   "status" "CorporateReportJobStatus" NOT NULL DEFAULT 'PENDING',
