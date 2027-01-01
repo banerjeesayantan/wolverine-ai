@@ -15,7 +15,7 @@ CREATE TABLE "corporate_expense_receipt_events" (
   CONSTRAINT "corporate_expense_receipt_events_organizationId_fkey"
     FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "corporate_expense_receipt_events_expenseId_fkey"
-    FOREIGN KEY ("expenseId") REFERENCES "expenses"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    FOREIGN KEY ("expenseId") REFERENCES "Expense"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "corporate_expense_receipt_events_actorId_fkey"
     FOREIGN KEY ("actorId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "corporate_expense_receipt_events_action_check"
@@ -67,7 +67,7 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (
-    SELECT 1 FROM "expenses"
+    SELECT 1 FROM "Expense"
     WHERE "id" = NEW."expenseId"
       AND "organizationId" = NEW."organizationId"
   ) THEN
