@@ -44,8 +44,11 @@ const plan = (status = "DRAFT") => ({
 });
 
 function setupTransaction(status) {
+  let stateReads = 0;
   mocks.planFindFirst.mockImplementation(async () => {
     mocks.order.push("state-read");
+    stateReads += 1;
+    if (status === "DRAFT" && stateReads > 1) return null; // no overlapping active plan
     return plan(status);
   });
   mocks.planFindUnique.mockResolvedValue(plan(status === "DRAFT" ? "ACTIVE" : "CLOSED"));
