@@ -5,7 +5,7 @@ import {
   processRecurringTransaction,
   triggerRecurringTransactions,
 } from "@/lib/inngest/function";
-import { refreshExchangeRates, dailyBudgetMonitor, monthlyReportApprovals, retryCorporateNotificationDeliveries, dispatchCorporateNotificationOutbox } from "@/lib/inngest/wolverine";
+import { refreshExchangeRates, dailyBudgetMonitor, monthlyReportApprovals, retryCorporateNotificationDeliveries, dispatchCorporateNotificationOutbox, dispatchCorporateReceiptObjectCleanups } from "@/lib/inngest/wolverine";
 
 export const { GET, POST, PUT } = serve({
   client: inngest,
@@ -17,5 +17,6 @@ export const { GET, POST, PUT } = serve({
     monthlyReportApprovals,
     retryCorporateNotificationDeliveries,
     dispatchCorporateNotificationOutbox,
+    dispatchCorporateReceiptObjectCleanups,
   ],
 });
