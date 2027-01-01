@@ -35,6 +35,20 @@ Member and invitation list endpoints accept `limit` (default 50, maximum 100) an
 - Reusing an idempotency key with a different decision payload returns `409 IDEMPOTENCY_KEY_REUSED`.
 - All writes are validated server-side and rate-limited.
 
+## Approval-gated corporate AI actions
+
+AI-assisted corporate actions are proposals, not direct mutations. The first supported action is `BUDGET_ALLOCATION_ADJUSTMENT`, which proposes a replacement set of department allocations for an existing draft or active budget plan.
+
+| Method | Endpoint | Purpose | Access |
+|---|---|---|---|
+| POST | `/api/v1/organizations/:organizationId/ai-actions` | Create an idempotent budget-allocation proposal with target budget version, exact minor-unit allocations, reason, payload hash, and seven-day expiry | Active expense submitter role |
+| GET | `/api/v1/organizations/:organizationId/ai-actions` | List proposals, bounded to 100; non-privileged proposers see only their own proposals | Finance/approval roles; other submitters see own proposals |
+| GET | `/api/v1/organizations/:organizationId/ai-actions/:proposalId` | Read a proposal in the authorized organization | Finance/approval roles |
+| POST | `/api/v1/organizations/:organizationId/ai-actions/:proposalId/approve` | Approve and atomically execute the exact proposed allocation snapshot, recording a budget revision | OWNER / ADMIN / FINANCE_MANAGER; proposer cannot approve own proposal |
+| POST | `/api/v1/organizations/:organizationId/ai-actions/:proposalId/reject` | Reject a pending proposal with a required reason | OWNER / ADMIN / FINANCE_MANAGER; proposer cannot reject own proposal |
+
+Proposal payloads are canonicalized and SHA-256 hashed; reusing an idempotency key for different content returns a conflict. Approval serializes budget lifecycle writes, re-checks the target budget version and department tenancy, validates allocations against the current total, and updates the allocations, budget version, immutable budget revision, and proposal state in one transaction. A changed/closed target or a department removed from the organization makes the proposal STALE; expired proposals become EXPIRED. Approval is not a two-step "approve now, execute later" queue: the human decision and exact budget update commit atomically. AI cannot approve its own proposal, bypass the server-derived role, or directly mutate a budget through this API. The initial scope is deliberately limited to budget allocation changes; other financial action types require separate policy and tests.
+
 ## Organization membership API
 
 All endpoints below require an authenticated Wolverine user. Organization-scoped endpoints require an active membership; the server derives the caller's role from the database and never trusts a role supplied by the client.
