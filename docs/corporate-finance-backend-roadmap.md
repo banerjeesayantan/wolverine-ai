@@ -33,7 +33,7 @@ Inspect:
 - `lib/corporate/report-snapshot-service.js`, `lib/corporate/reports.js`
 - organization API route, `tests/`, `tests/integration/`
 
-Started on branch `feat/corporate-scheduled-reports`, based on the current PR #20 head so the snapshot API dependency remains intact. Added the `CorporateReportSchedule` model and migration, plus `lib/corporate/report-schedules.js` validation and `tests/corporate-report-schedules.test.js`. This is only the schedule persistence/validation foundation; no scheduler worker or export-job processing is claimed yet.\n\nLikely additions (confirm conventions and schema before coding):
+Implemented on stacked draft PR #21 (`feat/corporate-scheduled-reports`), based on PR #20. The branch adds organization-owned daily/weekly/monthly schedules, timezone/DST handling, durable report jobs, bounded claims with leases/fencing/retries, Inngest workers, immutable snapshot generation, and bounded CSV export jobs. CI passed on inspected head `aa97a181`; no Neon migration has been applied and authenticated preview E2E remains gated on protected credentials. PR #21 must be integrated after PR #20 and retargeted/rebased before merge.\n\nLikely additions (confirm conventions and schema before coding):
 - migration and Prisma models for organization-owned schedules/export jobs, only if existing models are insufficient;
 - `lib/corporate/report-schedules.js`;
 - `lib/corporate/report-export-jobs.js`;
@@ -42,10 +42,10 @@ Started on branch `feat/corporate-scheduled-reports`, based on the current PR #2
 
 Gate: no unbounded synchronous exports; deterministic UTC scheduling; concurrency-safe jobs; migration/integration CI passes.
 
-## 3. Evidence-backed corporate financial insights — NOT STARTED
-Inspect `lib/corporate/reports.js`, budget/project/vendor aggregations, API permissions, and existing report tests.
+## 3. Evidence-backed corporate financial insights — IMPLEMENTATION PUSHED; VERIFICATION PENDING
+Branch `feat/corporate-financial-insights` adds a deterministic insight engine and `GET /api/v1/organizations/:organizationId/reports/insights?from=YYYY-MM-DD&to=YYYY-MM-DD`. It compares approved expense-category totals with the immediately preceding equal-length period, requires at least two approved expenses in each comparable period, emits changes of at least 20%, and includes exact minor-unit amounts as decimal strings, counts, period boundaries, currency, and the calculation rule. New-category spend is surfaced only when there are at least two approved expenses and no prior approved spend. Reads are restricted to OWNER, ADMIN, and FINANCE_MANAGER and every aggregate is organization/currency scoped. No AI-generated causal claims, personal-finance data, FX conversion, or persistence are introduced.
 
-Likely addition: `lib/corporate/financial-insights.js`, route/tests, and persistence only if history/lifecycle requires it. Every insight must carry reproducible source metrics, period, currency, and calculation inputs. Test missing data, zero denominators, stale periods, currency boundaries, and cross-tenant access.
+Remaining: verify unit tests and full CI, add authenticated route-level role/tenant tests, and review edge cases for date boundaries and category aggregation.
 
 Gate: every numeric claim is reproducible from organization-scoped corporate data; no personal-finance data, invented figures, implicit FX conversion, or unsupported causal claims.
 
@@ -78,8 +78,8 @@ Gate: protected Clerk credentials configured outside chat; authenticated E2E act
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | 1. Snapshot API hardening | In progress | PR #20 open; CI passed on inspected head; add route-level security tests. |
-| 2. Scheduled reports/exports | Implementation pushed; CI pending | Stacked draft PR #21; migrations not applied to Neon; verify Prisma, PostgreSQL integration, worker and endpoint tests before merge. |
-| 3. Financial insights | Not started | Requires evidence-backed report contract. |
+| 2. Scheduled reports/exports | Implementation pushed; CI passed on inspected head | Stacked draft PR #21; migrations not applied to Neon; authenticated preview tests still depend on protected credentials. |
+| 3. Financial insights | Implementation pushed; verification pending | Branch `feat/corporate-financial-insights`; focused unit tests and full CI not yet run. |
 | 4. Approval-gated AI actions | Not started | Requires explicit approval/audit design. |
 | 5. Receipt storage | Blocked externally | Cloudflare R2 activation and preview credentials. |
 | 6. Authenticated release | Blocked externally | Protected Clerk bearer and organization IDs in repository secrets. |
