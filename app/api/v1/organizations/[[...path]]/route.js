@@ -1705,6 +1705,9 @@ async function route(request, path) {
     const ownedDepartments = await db.department.count({ where: { organizationId, id: { in: allocations.map((a) => a.departmentId) } } });
     if (ownedDepartments !== allocations.length) throw new ApiError(404, "DEPARTMENT_NOT_FOUND", "One or more departments do not belong to this organization.");
     const result = await db.$transaction(async (tx) => {
+      // Serialize every corporate budget lifecycle mutation within the organization.
+      // Revision may change an active plan period, so it must share the activation/closure lock.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
       const current = await tx.budgetPlan.findFirst({
         where: { id, organizationId },
         include: { allocations: true, revisions: { where: { idempotencyKey } } },
@@ -1754,6 +1757,9 @@ async function route(request, path) {
     if (!rawKey) throw new ApiError(400, "INVALID_REQUEST", "Idempotency-Key header is required.");
     const idempotencyKey = text.parse(rawKey);
     const result = await db.$transaction(async (tx) => {
+      // Acquire the shared lifecycle lock before reading state. A preceding revision
+      // may have changed this plan period while this activation was waiting.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
       const current = await tx.budgetPlan.findFirst({ where: { id, organizationId }, include: { allocations: true, revisions: { where: { idempotencyKey } } } });
       if (!current) throw new ApiError(404, "NOT_FOUND", "Budget plan not found.");
       if (current.revisions.length) {
@@ -1764,9 +1770,6 @@ async function route(request, path) {
         return tx.budgetPlan.findUnique({ where: { id }, include: { allocations: { include: { department: true } }, revisions: { orderBy: { version: "desc" }, take: 1 } } });
       }
       if (current.status !== "DRAFT") throw new ApiError(409, "INVALID_BUDGET_STATE", "Only draft budgets can be activated.");
-      // Serialize activation checks per organization so concurrent requests cannot
-      // both observe an empty overlap window and activate competing plans.
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
       const overlappingActivePlan = await tx.budgetPlan.findFirst({
         where: {
           organizationId, id: { not: id }, status: "ACTIVE",
@@ -1805,6 +1808,8 @@ async function route(request, path) {
     if (!rawKey) throw new ApiError(400, "INVALID_REQUEST", "Idempotency-Key header is required.");
     const idempotencyKey = text.parse(rawKey);
     const result = await db.$transaction(async (tx) => {
+      // Closing changes the active-period set and shares the same organization lock.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
       const current = await tx.budgetPlan.findFirst({
         where: { id, organizationId },
         include: { allocations: true, revisions: { where: { idempotencyKey } } },
