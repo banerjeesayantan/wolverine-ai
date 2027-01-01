@@ -48,6 +48,8 @@ model User {
   requestedCorporateIntegrations CorporateIntegrationConnection[] @relation("CorporateIntegrationRequester")
   updatedCorporateIntegrations CorporateIntegrationConnection[] @relation("CorporateIntegrationUpdater")
   corporateIntegrationEvents CorporateIntegrationEvent[] @relation("CorporateIntegrationEventActor")
+  createdCorporateReportSchedules CorporateReportSchedule[] @relation("CorporateReportScheduleCreator")
+  updatedCorporateReportSchedules CorporateReportSchedule[] @relation("CorporateReportScheduleUpdater")
   decidedCorporateExpenseApprovalSteps CorporateExpenseApprovalStep[] @relation("CorporateExpenseApprovalStepDecider")
   createdCorporateApprovalPolicies CorporateApprovalPolicy[] @relation("CorporateApprovalPolicyCreator")
   updatedCorporateApprovalPolicies CorporateApprovalPolicy[] @relation("CorporateApprovalPolicyUpdater")
@@ -314,6 +316,7 @@ model Organization {
   integrations            CorporateIntegrationConnection[]
   integrationEvents       CorporateIntegrationEvent[]
   reportSnapshots         CorporateReportSnapshot[]
+  reportSchedules         CorporateReportSchedule[]
   approvalPolicy           CorporateApprovalPolicy?
   expenseApprovalSteps     CorporateExpenseApprovalStep[]
   version                 Int          @default(1)
@@ -1011,4 +1014,41 @@ model CorporateReportSnapshot {
   @@index([organizationId, reportKey, generatedAt])
   @@index([organizationId, periodStart, periodEnd])
   @@map("corporate_report_snapshots")
+}
+
+
+enum CorporateReportScheduleFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+/// Organization-owned schedule for server-generated, immutable report snapshots.
+model CorporateReportSchedule {
+  id             String                           @id @default(uuid())
+  organizationId String
+  organization   Organization                     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reportKey      String                           @db.VarChar(64)
+  frequency      CorporateReportScheduleFrequency
+  timezone       String                           @db.VarChar(64)
+  hour           Int
+  minute         Int
+  weekday        Int?
+  dayOfMonth     Int?
+  nextRunAt      DateTime
+  lastRunAt      DateTime?
+  enabled        Boolean                          @default(true)
+  version        Int                              @default(1)
+  idempotencyKey String
+  createdById    String
+  createdBy      User                             @relation("CorporateReportScheduleCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedById    String
+  updatedBy      User                             @relation("CorporateReportScheduleUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime                         @default(now())
+  updatedAt      DateTime                         @updatedAt
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([enabled, nextRunAt, id])
+  @@index([organizationId, enabled, nextRunAt])
+  @@map("corporate_report_schedules")
 }
