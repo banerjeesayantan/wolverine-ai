@@ -20,6 +20,7 @@ import { toCsv } from "@/lib/corporate/csv";
 import { persistCorporateReportSnapshot } from "@/lib/corporate/report-snapshot-service";
 import { createCorporateReportScheduleInput } from "@/lib/corporate/report-schedules";
 import { nextCorporateReportRun } from "@/lib/corporate/report-job-processor";
+import { buildCorporateFinancialInsights } from "@/lib/corporate/financial-insights";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
@@ -783,6 +784,67 @@ async function route(request, path) {
       currency, payload, generatedById: user.id,
     });
     return { data: snapshot };
+  }
+
+  if (resource === "reports" && id === "insights" && !write) {
+    if (!["OWNER", "ADMIN", "FINANCE_MANAGER"].includes(role)) {
+      throw new ApiError(403, "FORBIDDEN", "Only organization finance administrators can view financial insights.");
+    }
+    const from = query.get("from");
+    const to = query.get("to");
+    const validDate = (value) => /^\\d{4}-\\d{2}-\\d{2}$/.test(value || "")
+      && !Number.isNaN(Date.parse(`${value}T00:00:00.000Z`))
+      && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
+    if (!validDate(from) || !validDate(to)) {
+      throw new ApiError(400, "INVALID_REPORT_PERIOD", "Provide from and to as valid YYYY-MM-DD calendar dates.");
+    }
+    const periodStart = new Date(`${from}T00:00:00.000Z`);
+    const periodEndExclusive = new Date(Date.parse(`${to}T00:00:00.000Z`) + 86400000);
+    if (periodEndExclusive <= periodStart) {
+      throw new ApiError(400, "INVALID_REPORT_PERIOD", "The report end date must not precede its start date.");
+    }
+    const duration = periodEndExclusive.getTime() - periodStart.getTime();
+    if (duration > 366 * 2 * 86400000) {
+      throw new ApiError(400, "REPORT_PERIOD_TOO_LARGE", "Insight periods are limited to 24 months.");
+    }
+    const previousPeriodStart = new Date(periodStart.getTime() - duration);
+    const previousPeriodEndExclusive = periodStart;
+    const baseWhere = { organizationId, currency };
+    const [currentRows, previousRows] = await Promise.all([
+      db.expense.groupBy({
+        by: ["category", "status"],
+        where: { ...baseWhere, expenseDate: { gte: periodStart, lt: periodEndExclusive } },
+        _sum: { amountMinor: true }, _count: { _all: true },
+      }),
+      db.expense.groupBy({
+        by: ["category", "status"],
+        where: { ...baseWhere, expenseDate: { gte: previousPeriodStart, lt: previousPeriodEndExclusive } },
+        _sum: { amountMinor: true }, _count: { _all: true },
+      }),
+    ]);
+    const currentPeriod = { from, to, startsAt: periodStart.toISOString(), endsAt: new Date(periodEndExclusive.getTime() - 1).toISOString() };
+    const previousPeriod = {
+      from: previousPeriodStart.toISOString().slice(0, 10),
+      to: new Date(previousPeriodEndExclusive.getTime() - 1).toISOString().slice(0, 10),
+      startsAt: previousPeriodStart.toISOString(),
+      endsAt: new Date(previousPeriodEndExclusive.getTime() - 1).toISOString(),
+    };
+    const insights = buildCorporateFinancialInsights({ currentRows, previousRows, currency, currentPeriod, previousPeriod });
+    return {
+      data: insights,
+      meta: {
+        organizationId, currency, generatedAt: new Date(),
+        currentPeriod, previousPeriod,
+        methodology: {
+          source: "organization-scoped approved corporate expenses",
+          comparison: "immediately preceding period of equal duration",
+          minimumExpensesPerPeriod: 2,
+          materialChangeThresholdPercent: 20,
+          maximumInsights: 10,
+          currencyConversion: "none",
+        },
+      },
+    };
   }
 
   if (resource === "reports" && !write) {
