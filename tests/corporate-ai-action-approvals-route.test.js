@@ -175,6 +175,19 @@ describe("corporate AI action proposal authorization and execution", () => {
     }));
   });
 
+  it("returns a conflict when a decision contradicts an existing terminal outcome", async () => {
+    mocks.user = { id: "finance-approver-1", email: "finance@example.test" };
+    mocks.role = "FINANCE_MANAGER";
+    mocks.proposalFindFirst.mockResolvedValue({ ...baseProposal, status: "REJECTED", decidedById: "another-finance-approver" });
+    const response = await POST(
+      request("ai-actions/proposal-1/approve", { reason: "Try to approve after rejection" }, mocks.user),
+      context(["ai-actions", "proposal-1", "approve"]),
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "PROPOSAL_ALREADY_TERMINAL" } });
+    expect(mocks.budgetUpdateMany).not.toHaveBeenCalled();
+  });
+
   it("denies viewers from deciding proposals before opening a transaction", async () => {
     mocks.role = "VIEWER";
     const response = await POST(request("ai-actions/proposal-1/approve", { reason: "Approve" }), context(["ai-actions", "proposal-1", "approve"]));
