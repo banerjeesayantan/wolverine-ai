@@ -22,6 +22,7 @@ describe("corporate receipt object cleanup", () => {
     vi.clearAllMocks();
     mocks.findMany.mockResolvedValue([item]);
     mocks.updateMany.mockResolvedValue({ count: 1 });
+    mocks.updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 0 }); // expired final-attempt lease sweep
     mocks.deleteObject.mockResolvedValue(undefined);
   });
 
@@ -83,6 +84,22 @@ describe("corporate receipt object cleanup", () => {
         lastError: "Receipt object cleanup exhausted its retry limit.",
       }),
     }));
+  });
+
+  it("dead-letters an expired lease already at the retry ceiling without reclaiming it", async () => {
+    mocks.findMany.mockResolvedValue([{ ...item, attempts: 8 }]);
+
+    const result = await dispatchPendingCorporateReceiptObjectCleanups();
+
+    expect(result).toMatchObject({ scanned: 1, dead: 1, completed: 0 });
+    expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        status: "PROCESSING",
+        attempts: { gte: 8 },
+      }),
+      data: expect.objectContaining({ status: "DEAD", lockToken: null }),
+    }));
+    expect(mocks.deleteObject).not.toHaveBeenCalled();
   });
 
   it("refuses an object key that does not belong to the claimed organization", async () => {
