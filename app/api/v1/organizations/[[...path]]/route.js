@@ -11,6 +11,7 @@ import { evaluateExpensePolicy } from "@/lib/corporate/expense-policy";
 import { summarizeProjectBudgetUsage } from "@/lib/corporate/project-budgets";
 import { validateReceiptUpload } from "@/lib/security/file-validation";
 import { putReceiptObject, getReceiptObject, deleteReceiptObject } from "@/lib/corporate/receipt-storage";
+import { enqueueCorporateReceiptObjectCleanup } from "@/lib/corporate/receipt-object-cleanup";
 import { isVendorStatusTransitionAllowed } from "@/lib/corporate/vendors";
 import { addCorporateReportAmount, createCorporateReportTotals } from "@/lib/corporate/reports";
 import { getCorporateActivityFeed } from "@/lib/corporate/activity-feed";
@@ -824,7 +825,14 @@ async function route(request, path) {
       });
     } catch (error) {
       if (stored.storageProvider === "r2" && stored.objectKey) {
-        try { await deleteReceiptObject(stored.objectKey); } catch { /* orphan cleanup is handled operationally */ }
+        try {
+          await db.$transaction((tx) => enqueueCorporateReceiptObjectCleanup(tx, {
+            organizationId, objectKey: stored.objectKey,
+          }));
+        } catch {
+          // If the database is unavailable, make one best-effort immediate cleanup attempt.
+          try { await deleteReceiptObject(stored.objectKey); } catch { /* requires operational reconciliation */ }
+        }
       }
       throw error;
     }
@@ -854,17 +862,12 @@ async function route(request, path) {
         fileName: receipt.fileName, contentType: receipt.contentType, sizeBytes: receipt.sizeBytes,
         sha256: receipt.sha256, storageProvider: receipt.storageProvider, objectKey: receipt.objectKey,
       } });
-    });
-    let storageCleanup = "not_required";
-    if (receipt.storageProvider === "r2" && receipt.objectKey) {
-      try {
-        await deleteReceiptObject(receipt.objectKey);
-        storageCleanup = "complete";
-      } catch {
-        // The append-only DELETED event retains the private object key for operational reconciliation.
-        storageCleanup = "pending";
+      if (receipt.storageProvider === "r2" && receipt.objectKey) {
+        await enqueueCorporateReceiptObjectCleanup(tx, { organizationId, objectKey: receipt.objectKey });
       }
-    }
+    });
+    // R2 cleanup is durable and asynchronous; the private key is never returned to the caller.
+    const storageCleanup = receipt.storageProvider === "r2" && receipt.objectKey ? "pending" : "not_required";
     return { data: { id: receipt.id, state: "deleted", storageCleanup } };
   }
   if (resource === "expenses" && id && action === "receipt" && request.method === "GET") {
