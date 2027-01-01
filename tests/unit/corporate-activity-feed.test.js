@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   expenses: vi.fn(),
   expenseEvents: vi.fn(),
-  receiptUploads: vi.fn(),
+  receiptEvents: vi.fn(),
   budgetRevisions: vi.fn(),
   projectBudgetRevisions: vi.fn(),
   vendorEvents: vi.fn(),
@@ -18,7 +18,7 @@ vi.mock("@/lib/prisma", () => ({
   db: {
     expense: { findMany: mocks.expenses },
     expenseEvent: { findMany: mocks.expenseEvents },
-    corporateExpenseReceipt: { findMany: mocks.receiptUploads },
+    corporateExpenseReceiptEvent: { findMany: mocks.receiptEvents },
     budgetRevision: { findMany: mocks.budgetRevisions },
     corporateProjectBudgetRevision: { findMany: mocks.projectBudgetRevisions },
     corporateVendorEvent: { findMany: mocks.vendorEvents },
@@ -39,7 +39,7 @@ describe("corporate organization activity feed", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     for (const fn of [
-      mocks.expenses, mocks.expenseEvents, mocks.receiptUploads, mocks.budgetRevisions,
+      mocks.expenses, mocks.expenseEvents, mocks.receiptEvents, mocks.budgetRevisions,
       mocks.projectBudgetRevisions, mocks.vendorEvents, mocks.integrationEvents,
       mocks.settingsEvents, mocks.assignments, mocks.membershipEvents,
     ]) fn.mockResolvedValue([]);
@@ -51,9 +51,9 @@ describe("corporate organization activity feed", () => {
       id: "expense-1", merchant: "Travel", employeeId: "actor-1",
       amountMinor: 12000n, currency: "USD", category: "Travel", status: "pending", createdAt: now,
     }]);
-    mocks.receiptUploads.mockResolvedValue([{
-      id: "receipt-1", createdAt: new Date("2026-12-31T09:30:00.000Z"),
-      uploadedById: "actor-1", fileName: "receipt.png", contentType: "image/png",
+    mocks.receiptEvents.mockResolvedValue([{
+      id: "receipt-event-1", expenseId: "expense-1", createdAt: new Date("2026-12-31T09:30:00.000Z"),
+      actorId: "actor-1", action: "UPLOADED", fileName: "receipt.png", contentType: "image/png",
       sizeBytes: 256, sha256: "a".repeat(64), storageProvider: "database",
       expense: { id: "expense-1", merchant: "Travel" },
     }]);
@@ -78,7 +78,7 @@ describe("corporate organization activity feed", () => {
       take: 2,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     }));
-    expect(mocks.receiptUploads).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.receiptEvents).toHaveBeenCalledWith(expect.objectContaining({
       where: { organizationId },
       take: 2,
     }));
@@ -123,14 +123,14 @@ describe("corporate organization activity feed", () => {
       },
     }));
     expect(mocks.expenseEvents).toHaveBeenCalled();
-    expect(mocks.receiptUploads).not.toHaveBeenCalled();
+    expect(mocks.receiptEvents).not.toHaveBeenCalled();
     expect(mocks.budgetRevisions).not.toHaveBeenCalled();
     expect(mocks.vendorEvents).not.toHaveBeenCalled();
   });
 
   it("projects receipt upload metadata without exposing object keys or bytes", async () => {
-    mocks.receiptUploads.mockResolvedValue([{
-      id: "receipt-1", createdAt: now, uploadedById: "actor-1",
+    mocks.receiptEvents.mockResolvedValue([{
+      id: "receipt-event-1", expenseId: "expense-1", createdAt: now, actorId: "actor-1", action: "UPLOADED",
       fileName: "receipt.png", contentType: "image/png", sizeBytes: 256,
       sha256: "a".repeat(64), storageProvider: "r2", objectKey: "private/key",
       expense: { id: "expense-1", merchant: "Travel" },
@@ -139,13 +139,13 @@ describe("corporate organization activity feed", () => {
     const result = await getCorporateActivityFeed({ organizationId, resourceType: "receipt" });
 
     expect(result.items[0]).toMatchObject({
-      id: "receipt-1", resourceType: "receipt", resourceName: "Travel receipt",
+      id: "receipt-event-1", resourceType: "receipt", resourceId: "expense-1", resourceName: "Travel receipt",
       action: "UPLOADED", actor: { id: "actor-1", name: "Finance Admin" },
       snapshot: { fileName: "receipt.png", contentType: "image/png", sizeBytes: 256, storageProvider: "r2" },
     });
     expect(result.items[0].snapshot).not.toHaveProperty("objectKey");
     expect(result.items[0].snapshot).not.toHaveProperty("data");
-    expect(mocks.receiptUploads).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.receiptEvents).toHaveBeenCalledWith(expect.objectContaining({
       where: { organizationId },
     }));
   });
