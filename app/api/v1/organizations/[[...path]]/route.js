@@ -631,7 +631,7 @@ async function route(request, path) {
     });
     return { data: schedules };
   }
-  if (resource === "reports" && id === "schedules" && write) {
+  if (resource === "reports" && id === "schedules" && write && !action) {
     if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage report schedules.");
     const body = z.object({
       reportKey: z.enum(["overview", "department-spend", "project-spend", "vendor-spend", "category-spend"]),
