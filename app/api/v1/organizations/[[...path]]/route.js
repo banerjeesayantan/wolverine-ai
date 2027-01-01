@@ -676,14 +676,17 @@ async function route(request, path) {
     reportUrl.search = new URLSearchParams({ from: body.from, to: body.to }).toString();
     const reportRequest = new Request(reportUrl, { method: "GET", headers: request.headers });
     const reportResult = await route(reportRequest, [organizationId, "reports", reportKey]);
-    if (!reportResult?.data || typeof reportResult.data !== "object" || Array.isArray(reportResult.data)) {
+    const payload = Array.isArray(reportResult?.data)
+      ? { data: reportResult.data, meta: reportResult.meta }
+      : reportResult?.data;
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
       throw new ApiError(500, "REPORT_GENERATION_FAILED", "The report could not be generated.");
     }
     const fromDate = new Date(`${body.from}T00:00:00.000Z`);
     const endExclusive = new Date(Date.parse(`${body.to}T00:00:00.000Z`) + 86400000);
     const snapshot = await persistCorporateReportSnapshot(db, {
       organizationId, reportKey, periodStart: fromDate, periodEnd: endExclusive,
-      currency, payload: reportResult.data, generatedById: user.id,
+      currency, payload, generatedById: user.id,
     });
     return { data: snapshot };
   }
