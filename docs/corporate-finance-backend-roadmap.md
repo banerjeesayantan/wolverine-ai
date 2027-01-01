@@ -33,7 +33,7 @@ Inspect:
 - `lib/corporate/report-snapshot-service.js`, `lib/corporate/reports.js`
 - organization API route, `tests/`, `tests/integration/`
 
-Started on branch `feat/corporate-scheduled-reports`, based on the current PR #20 head so the snapshot API dependency remains intact. Added the `CorporateReportSchedule` model and migration, plus `lib/corporate/report-schedules.js` validation and `tests/corporate-report-schedules.test.js`. This is only the schedule persistence/validation foundation; no scheduler worker or export-job processing is claimed yet.\n\nLikely additions (confirm conventions and schema before coding):
+Implemented on stacked draft PR #21 (`feat/corporate-scheduled-reports`), based on PR #20. The branch adds organization-owned daily/weekly/monthly schedules, timezone/DST handling, durable report jobs, bounded claims with leases/fencing/retries, Inngest workers, immutable snapshot generation, and bounded CSV export jobs. CI passed on inspected head `aa97a181`; no Neon migration has been applied and authenticated preview E2E remains gated on protected credentials. PR #21 must be integrated after PR #20 and retargeted/rebased before merge.\n\nLikely additions (confirm conventions and schema before coding):
 - migration and Prisma models for organization-owned schedules/export jobs, only if existing models are insufficient;
 - `lib/corporate/report-schedules.js`;
 - `lib/corporate/report-export-jobs.js`;
