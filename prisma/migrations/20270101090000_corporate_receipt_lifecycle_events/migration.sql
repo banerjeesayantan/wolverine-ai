@@ -31,8 +31,20 @@ CREATE INDEX "corporate_expense_receipt_events_organizationId_createdAt_id_idx"
 CREATE INDEX "corporate_expense_receipt_events_organizationId_expenseId_createdAt_idx"
   ON "corporate_expense_receipt_events"("organizationId", "expenseId", "createdAt");
 
+-- Preserve upload history for receipts that predate the lifecycle event table.
+INSERT INTO "corporate_expense_receipt_events" (
+  "id", "organizationId", "expenseId", "actorId", "action", "fileName",
+  "contentType", "sizeBytes", "sha256", "storageProvider", "objectKey", "createdAt"
+)
+SELECT
+  'legacy-receipt-' || receipt."id", receipt."organizationId", receipt."expenseId",
+  receipt."uploadedById", 'UPLOADED', receipt."fileName", receipt."contentType",
+  receipt."sizeBytes", receipt."sha256", receipt."storageProvider", receipt."objectKey",
+  receipt."createdAt"
+FROM "corporate_expense_receipts" AS receipt;
+
 CREATE OR REPLACE FUNCTION prevent_corporate_expense_receipt_event_mutation()
-RETURNS trigger AS $$
+RETURNS trigger AS $
 BEGIN
   RAISE EXCEPTION 'corporate expense receipt events are append-only';
 END;
