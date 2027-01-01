@@ -85,6 +85,7 @@ Member role changes and status transitions use conditional database updates insi
 | GET | `/api/v1/organizations/{organizationId}/expenses` | List expenses and status summary | Basic list/filter; includes receipt metadata when attached; no advanced cursor pagination |
 | POST | `/api/v1/organizations/{organizationId}/expenses` | Submit an expense | One submitting user, department required, idempotent create |
 | POST | `/api/v1/organizations/{organizationId}/expenses/{expenseId}/receipt` | Attach one validated receipt image to an expense (multipart field `file`) | Submitter or finance/approval role; JPEG, PNG, WebP; max 5 MB; one receipt per expense |
+| POST | `/api/v1/organizations/{organizationId}/expenses/{expenseId}/receipt-delete` | Remove the attached receipt and retain immutable metadata history | Submitter or finance/approval role; conditional delete; R2 cleanup may require operational reconciliation |
 | GET | `/api/v1/organizations/{organizationId}/expenses/{expenseId}/receipt` | Download the private receipt image | Any active member of the organization; authenticated, private/no-store response |
 | POST | `/api/v1/organizations/{organizationId}/expenses/{expenseId}/review` | Legacy review action for an expense | Role-gated; current configured staged policy and active assignment rules are enforced by the approval decision flow |
 | GET | `/api/v1/organizations/{organizationId}/approvals` | List expense approval queue | Expense approvals only; staged approval state is exposed on expense DTOs |
