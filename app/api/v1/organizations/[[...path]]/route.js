@@ -565,12 +565,14 @@ async function route(request, path) {
       });
       return { data: own.map(corporateAIActionProposalDto), meta: { limit: 50 } };
     }
-    if (!privileged) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot view AI action proposals.");
     if (id) {
-      const proposal = await db.corporateAIActionProposal.findFirst({ where: { id, organizationId } });
+      const proposal = await db.corporateAIActionProposal.findFirst({
+        where: { id, organizationId, ...(!privileged ? { proposedById: user.id } : {}) },
+      });
       if (!proposal) throw new ApiError(404, "NOT_FOUND", "AI action proposal not found.");
       return { data: corporateAIActionProposalDto(proposal) };
     }
+    if (!privileged) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot view other AI action proposals.");
     const limitRaw = query.get("limit");
     const limit = limitRaw === null ? 50 : Number(limitRaw);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new ApiError(400, "INVALID_PAGE_SIZE", "Page size must be between 1 and 100.");
@@ -654,18 +656,28 @@ async function route(request, path) {
       }
 
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
+      const lockedProposal = await tx.corporateAIActionProposal.findFirst({ where: { id, organizationId } });
+      if (!lockedProposal) throw new ApiError(404, "NOT_FOUND", "AI action proposal not found.");
+      if (lockedProposal.status !== "PENDING") return { proposal: lockedProposal, terminal: true };
+      if (lockedProposal.expiresAt <= new Date()) {
+        await tx.corporateAIActionProposal.updateMany({
+          where: { id, organizationId, status: "PENDING" },
+          data: { status: "EXPIRED", decidedById: user.id, decisionReason: "Proposal expired before execution." },
+        });
+        return { proposal: await tx.corporateAIActionProposal.findFirst({ where: { id, organizationId } }), terminal: true, expired: true };
+      }
       const budget = await tx.budgetPlan.findFirst({
-        where: { id: proposal.targetId, organizationId },
+        where: { id: lockedProposal.targetId, organizationId },
         include: { allocations: true },
       });
-      if (!budget || budget.version !== proposal.expectedVersion || budget.status === "CLOSED") {
+      if (!budget || budget.version !== lockedProposal.expectedVersion || budget.status === "CLOSED") {
         await tx.corporateAIActionProposal.updateMany({
           where: { id, organizationId, status: "PENDING" },
           data: { status: "STALE", decidedById: user.id, decisionReason: "Target budget changed or is no longer editable." },
         });
         return { proposal: await tx.corporateAIActionProposal.findFirst({ where: { id, organizationId } }), terminal: true, stale: true };
       }
-      const allocations = normalizeBudgetAllocationProposal(proposal.payload);
+      const allocations = normalizeBudgetAllocationProposal(lockedProposal.payload);
       const departmentIds = allocations.map((item) => item.departmentId);
       const ownedDepartments = departmentIds.length
         ? await tx.department.count({ where: { organizationId, id: { in: departmentIds } } })
@@ -681,7 +693,7 @@ async function route(request, path) {
       if (allocatedTotal > budget.totalMinor) throw new ApiError(409, "ALLOCATIONS_EXCEED_TOTAL", "Proposed allocations now exceed the current budget total.");
       const nextVersion = budget.version + 1;
       const updated = await tx.budgetPlan.updateMany({
-        where: { id: budget.id, organizationId, version: proposal.expectedVersion, status: { in: ["DRAFT", "ACTIVE"] } },
+        where: { id: budget.id, organizationId, version: lockedProposal.expectedVersion, status: { in: ["DRAFT", "ACTIVE"] } },
         data: { version: { increment: 1 } },
       });
       if (!updated.count) {
@@ -704,7 +716,7 @@ async function route(request, path) {
         data: {
           budgetPlanId: budget.id, version: nextVersion, totalMinor: budget.totalMinor,
           allocations, snapshot, action: "AI_APPROVED_ALLOCATION_ADJUSTMENT",
-          reason: proposal.reason, actorId: user.id, idempotencyKey: `ai-action:${proposal.id}`,
+          reason: lockedProposal.reason, actorId: user.id, idempotencyKey: `ai-action:${lockedProposal.id}`,
         },
       });
       const changedProposal = await tx.corporateAIActionProposal.updateMany({
