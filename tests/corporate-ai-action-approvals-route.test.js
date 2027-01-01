@@ -57,6 +57,7 @@ vi.mock("@/lib/security/rate-limit", () => ({ enforceRateLimit: mocks.enforceRat
 vi.mock("@/lib/email/send-email", () => ({ sendEmail: vi.fn() }));
 
 import { POST } from "@/app/api/v1/organizations/[[...path]]/route";
+import { hashCorporateAIActionPayload } from "@/lib/corporate/ai-action-proposals";
 
 const organizationId = "org-ai-action-test";
 const budgetId = "budget-ai-action-test";
@@ -68,7 +69,10 @@ const baseProposal = {
   targetId: budgetId,
   expectedVersion: 3,
   payload: { allocations: [{ departmentId: "dept-1", allocatedMinor: 2000 }] },
-  payloadHash: "a".repeat(64),
+  payloadHash: hashCorporateAIActionPayload({
+    actionType: "BUDGET_ALLOCATION_ADJUSTMENT", budgetPlanId: budgetId, expectedVersion: 3,
+    payload: { allocations: [{ departmentId: "dept-1", allocatedMinor: 2000 }] }, reason: "Rebalance department budgets",
+  }),
   reason: "Rebalance department budgets",
   idempotencyKey: "ai-action-create-1",
   proposedById: "proposer-1",
