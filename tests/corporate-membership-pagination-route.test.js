@@ -88,6 +88,44 @@ describe("corporate membership and invitation pagination", () => {
     expect((await response.json()).page).toMatchObject({ limit: 10, hasMore: false, nextCursor: null });
   });
 
+  it("denies a user from another organization before reading member or invitation data", async () => {
+    mocks.findMembership.mockResolvedValue(null);
+
+    const memberResponse = await GET(
+      new Request(`http://localhost/api/v1/organizations/${organizationId}/members`),
+      memberContext,
+    );
+    expect(memberResponse.status).toBe(403);
+    expect(await memberResponse.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
+    expect(mocks.findMembership).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { organizationId, userId: user.id, status: "ACTIVE" },
+    }));
+    expect(mocks.findMembers).not.toHaveBeenCalled();
+
+    const invitationResponse = await GET(
+      new Request(`http://localhost/api/v1/organizations/${organizationId}/invitations`),
+      invitationContext,
+    );
+    expect(invitationResponse.status).toBe(403);
+    expect(mocks.findInvitations).not.toHaveBeenCalled();
+  });
+
+  it("denies invitation history to a non-admin member before querying it", async () => {
+    mocks.findMembership.mockResolvedValue({
+      role: "EMPLOYEE",
+      organization: { id: organizationId, currency: "USD", timezone: "UTC" },
+    });
+
+    const response = await GET(
+      new Request(`http://localhost/api/v1/organizations/${organizationId}/invitations`),
+      invitationContext,
+    );
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
+    expect(mocks.findInvitations).not.toHaveBeenCalled();
+  });
+
   it("rejects invalid cursors and oversized page sizes before querying", async () => {
     const invalidCursor = await GET(
       new Request(`http://localhost/api/v1/organizations/${organizationId}/members?cursor=not-a-cursor`),
