@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { createCorporateReportSnapshotInput, persistCorporateReportSnapshot } from "@/lib/corporate/report-snapshots";
+import { createCorporateReportSnapshotInput, persistCorporateReportSnapshot } from "@/lib/corporate/report-snapshot-service";
 
 const base = {
   organizationId: "org-1", reportKey: "overview",
