@@ -17,6 +17,7 @@ import { addCorporateReportAmount, createCorporateReportTotals } from "@/lib/cor
 import { getCorporateActivityFeed } from "@/lib/corporate/activity-feed";
 import { deliverCorporateNotification } from "@/lib/corporate/notification-delivery";
 import { toCsv } from "@/lib/corporate/csv";
+import { persistCorporateReportSnapshot } from "@/lib/corporate/report-snapshots";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
@@ -618,6 +619,73 @@ async function route(request, path) {
         "X-Content-Type-Options": "nosniff",
       },
     });
+  }
+
+  if (resource === "reports" && id === "snapshots" && !write) {
+    if (action) {
+      const snapshot = await db.corporateReportSnapshot.findFirst({
+        where: { id: action, organizationId },
+        select: { id: true, organizationId: true, reportKey: true, periodStart: true, periodEnd: true, currency: true, payload: true, payloadSha256: true, generatedById: true, generatedAt: true },
+      });
+      if (!snapshot) throw new ApiError(404, "NOT_FOUND", "Report snapshot not found.");
+      return { data: snapshot };
+    }
+    const rawLimit = query.get("limit");
+    const limit = rawLimit === null ? 25 : Number(rawLimit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || (rawLimit !== null && !/^\\d+$/.test(rawLimit))) {
+      throw new ApiError(400, "INVALID_PAGE_SIZE", "Snapshot page size must be between 1 and 100.");
+    }
+    const reportKey = query.get("reportKey");
+    if (reportKey && !["overview", "department-spend", "project-spend", "vendor-spend", "category-spend"].includes(reportKey)) {
+      throw new ApiError(400, "INVALID_REPORT_KEY", "The requested report key is not supported.");
+    }
+    const rawCursor = query.get("cursor");
+    let cursor;
+    if (rawCursor) {
+      try {
+        cursor = JSON.parse(Buffer.from(rawCursor, "base64url").toString("utf8"));
+        const date = new Date(cursor.createdAt);
+        if (!cursor.id || typeof cursor.id !== "string" || Number.isNaN(date.getTime()) || date.toISOString() !== cursor.createdAt) throw new Error("invalid");
+      } catch { throw new ApiError(400, "INVALID_CURSOR", "The snapshot cursor is invalid."); }
+    }
+    const rows = await db.corporateReportSnapshot.findMany({
+      where: { organizationId, ...(reportKey ? { reportKey } : {}), ...(cursor ? { OR: [
+        { generatedAt: { lt: new Date(cursor.createdAt) } },
+        { generatedAt: new Date(cursor.createdAt), id: { lt: cursor.id } },
+      ] } : {}) },
+      orderBy: [{ generatedAt: "desc" }, { id: "desc" }], take: limit + 1,
+      select: { id: true, organizationId: true, reportKey: true, periodStart: true, periodEnd: true, currency: true, payloadSha256: true, generatedById: true, generatedAt: true },
+    });
+    const hasMore = rows.length > limit;
+    const items = rows.slice(0, limit);
+    const last = items.at(-1);
+    return { data: items, page: { limit, hasMore, nextCursor: hasMore && last ? Buffer.from(JSON.stringify({ id: last.id, createdAt: last.generatedAt.toISOString() })).toString("base64url") : null } };
+  }
+
+  if (resource === "reports" && id === "snapshots" && write) {
+    if (!["OWNER", "ADMIN", "FINANCE_MANAGER"].includes(role)) {
+      throw new ApiError(403, "FORBIDDEN", "Only organization finance administrators can generate report snapshots.");
+    }
+    const reportKey = action;
+    if (!["overview", "department-spend", "project-spend", "vendor-spend", "category-spend"].includes(reportKey)) {
+      throw new ApiError(404, "NOT_FOUND", "Unknown snapshot report type.");
+    }
+    const body = z.object({ from: z.string(), to: z.string() }).strict().parse(await request.json());
+    const reportUrl = new URL(request.url);
+    reportUrl.pathname = `/api/v1/organizations/${encodeURIComponent(organizationId)}/reports/${reportKey}`;
+    reportUrl.search = new URLSearchParams({ from: body.from, to: body.to }).toString();
+    const reportRequest = new Request(reportUrl, { method: "GET", headers: request.headers });
+    const reportResult = await route(reportRequest, [organizationId, "reports", reportKey]);
+    if (!reportResult?.data || typeof reportResult.data !== "object" || Array.isArray(reportResult.data)) {
+      throw new ApiError(500, "REPORT_GENERATION_FAILED", "The report could not be generated.");
+    }
+    const fromDate = new Date(`${body.from}T00:00:00.000Z`);
+    const endExclusive = new Date(Date.parse(`${body.to}T00:00:00.000Z`) + 86400000);
+    const snapshot = await persistCorporateReportSnapshot(db, {
+      organizationId, reportKey, periodStart: fromDate, periodEnd: endExclusive,
+      currency, payload: reportResult.data, generatedById: user.id,
+    });
+    return { data: snapshot };
   }
 
   if (resource === "reports" && !write) {
