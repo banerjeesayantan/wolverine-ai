@@ -692,10 +692,10 @@ async function route(request, path) {
     const body = z.object({
       reportKey: z.enum(["overview", "department-spend", "project-spend", "vendor-spend", "category-spend"]),
       from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-      to: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       idempotencyKey: z.string().trim().min(1).max(200),
     }).strict().parse(await request.json());
-    const validDate = (value) => /^\\d{4}-\\d{2}-\\d{2}$/.test(value)
+    const validDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value)
       && !Number.isNaN(Date.parse(`${value}T00:00:00.000Z`))
       && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
     const periodStart = new Date(`${body.from}T00:00:00.000Z`);
