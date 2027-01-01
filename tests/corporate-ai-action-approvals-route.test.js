@@ -94,7 +94,7 @@ const request = (path, body, user = mocks.user) => {
     body: JSON.stringify(body),
   });
 };
-const context = (path) => ({ params: Promise.resolve({ path: [organizationId, ...path.split("/")] }) });
+const context = (path) => ({ params: Promise.resolve({ path: [organizationId, ...(Array.isArray(path) ? path : path.split("/"))] }) });
 
 describe("corporate AI action proposal authorization and execution", () => {
   beforeEach(() => {
