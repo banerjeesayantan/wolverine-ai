@@ -75,6 +75,16 @@ describe("corporate report schedule run calculation", () => {
     expect(nextCorporateReportRun(weekly, new Date("2027-01-05T05:00:00.000Z")).toISOString())
       .toBe("2027-01-11T04:00:00.000Z");
   });
+  it("does not fire a weekly schedule on a non-matching weekday", () => {
+    const weekly = { ...daily, frequency: "WEEKLY", weekday: 1 };
+    expect(nextCorporateReportRun(weekly, new Date("2027-01-05T01:00:00.000Z")).toISOString())
+      .toBe("2027-01-11T04:00:00.000Z");
+  });
+  it("targets the configured day later in the current month", () => {
+    const monthly = { ...daily, frequency: "MONTHLY", dayOfMonth: 31 };
+    expect(nextCorporateReportRun(monthly, new Date("2027-01-01T00:00:00.000Z")).toISOString())
+      .toBe("2027-01-31T04:00:00.000Z");
+  });
   it("clamps monthly day 31 to February month end", () => {
     const monthly = { ...daily, frequency: "MONTHLY", dayOfMonth: 31 };
     expect(nextCorporateReportRun(monthly, new Date("2027-02-01T00:00:00.000Z")).toISOString())
