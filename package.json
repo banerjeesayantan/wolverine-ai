@@ -10,7 +10,8 @@
     "email": "email dev",
     "postinstall": "prisma generate",
     "test": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.mjs"
+    "test:integration": "vitest run --config vitest.integration.config.mjs",
+    "test:e2e:corporate": "vitest run --config vitest.e2e.config.mjs"
   },
   "dependencies": {
     "@arcjet/next": "^1.0.0-alpha.34",
@@ -48,7 +49,8 @@
     "tailwind-merge": "^2.5.5",
     "tailwindcss-animate": "^1.0.7",
     "vaul": "^1.1.1",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "@clerk/backend": "^2.36.0"
   },
   "devDependencies": {
     "eslint": "^10",
@@ -64,6 +66,12 @@
   "overrides": {
     "inngest": {
       "zod": "^4.6.7"
-    }
+    },
+    "@isaacs/nonrecursive-glob-match": "1.1.14",
+    "domutils": "4.1.2",
+    "glob": "15.0.20",
+    "html-to-text": "10.0.1",
+    "htmlparser2": "12.0.0",
+    "minimatch": "11.0.31"
   }
 }

@@ -45,3 +45,16 @@ flowchart LR
 ## Data model additions (additive only)
 
 `Account.currency`, `User.baseCurrency`, `Budget.currency`, FX record fields on `Transaction`, and new tables `ExchangeRate`, `TransactionAudit`, `FinancialInsight`, `RiskAlert`, `AgentExecution`, `AgentApproval`. Audit rows intentionally have no foreign key to `Transaction`, so history survives deletion.
+
+
+## Separate Corporate Finance API boundary
+
+The corporate frontend is a separate product surface and must not read the personal-finance UI's server actions directly. Its requests enter through `app/api/v1/organizations/`, authenticate a Clerk bearer token with `lib/auth/require-api-user.js`, enforce tenant access, validate input, and call corporate domain services. Corporate records belong to an organization; they must not be inferred from the signed-in user's personal accounts or transactions.
+
+The corporate API now includes organization membership and invitations, role-based access, departments, expenses and single-reviewer approvals, corporate and project budgets, expense policies and receipts, vendor management, notifications, organization settings, a secret-free integration request registry, and read-only corporate reporting. Its detailed endpoint contract, implemented limitations, release gates, and frontend mapping live in [corporate-finance-backend-contract.md](corporate-finance-backend-contract.md).
+
+Keep the two bounded contexts separate:
+- Existing personal-finance services remain under their current `services/` and `actions/` paths.
+- New corporate capabilities should be implemented under `services/corporate/` with organization-scoped repositories and authorization checks.
+- Corporate Prisma models should remain explicitly grouped in the corporate section of `prisma/schema.prisma`.
+- Every corporate query must include an organization scope derived from an authorized membership, never from a client-supplied organization ID alone.
