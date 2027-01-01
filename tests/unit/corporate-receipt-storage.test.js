@@ -88,6 +88,14 @@ describe("corporate receipt object storage", () => {
     })).rejects.toThrow(/integrity verification failed/);
   });
 
+  it("fails closed instead of claiming cleanup when R2 is not configured", async () => {
+    vi.stubEnv("CORPORATE_RECEIPT_STORAGE_PROVIDER", "database");
+
+    await expect(deleteReceiptObject(
+      "corporate/org-1/expenses/expense-1/123e4567-e89b-12d3-a456-426614174000",
+    )).rejects.toMatchObject({ code: "RECEIPT_STORAGE_UNAVAILABLE", status: 503 });
+  });
+
   it("deletes an R2 object with a signed request", async () => {
     for (const [key, value] of Object.entries(r2Env)) vi.stubEnv(key, value);
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
