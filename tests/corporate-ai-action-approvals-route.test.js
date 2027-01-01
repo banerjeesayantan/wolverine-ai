@@ -157,6 +157,7 @@ describe("corporate AI action proposal authorization and execution", () => {
     mocks.role = "FINANCE_MANAGER";
     mocks.proposalFindFirst
       .mockResolvedValueOnce(baseProposal)
+      .mockResolvedValueOnce(baseProposal)
       .mockResolvedValueOnce({ ...baseProposal, status: "EXECUTED", decidedById: "finance-approver-1" });
     const response = await POST(request("ai-actions/proposal-1/approve", { reason: "Approved after review" }, mocks.user), context(["ai-actions", "proposal-1", "approve"]));
     expect(response.status).toBe(200);
