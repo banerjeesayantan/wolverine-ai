@@ -370,4 +370,76 @@ describe("corporate reporting route authorization and period validation", () => 
     }));
     expect(mocks.findExpenses).not.toHaveBeenCalled();
   });
+
+  it("denies financial insights to viewers before querying expense aggregates", async () => {
+    mocks.findMembership.mockResolvedValue({
+      role: "VIEWER",
+      organization: { id: organizationId, currency: "USD", timezone: "UTC" },
+    });
+    const insightsContext = { params: Promise.resolve({ path: [organizationId, "reports", "insights"] }) };
+    const insightsRequest = new Request(
+      `http://localhost/api/v1/organizations/${organizationId}/reports/insights?from=2026-02-01&to=2026-02-28`,
+    );
+    const response = await GET(insightsRequest, insightsContext);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "FORBIDDEN" } });
+    expect(mocks.groupBy).not.toHaveBeenCalled();
+  });
+
+  it("compares organization-scoped approved category spend against the prior equal-length period", async () => {
+    mocks.groupBy
+      .mockResolvedValueOnce([
+        { category: "Travel", status: "approved", _sum: { amountMinor: 18000n }, _count: { _all: 3 } },
+        { category: "Travel", status: "pending", _sum: { amountMinor: 9000n }, _count: { _all: 1 } },
+      ])
+      .mockResolvedValueOnce([
+        { category: "Travel", status: "approved", _sum: { amountMinor: 10000n }, _count: { _all: 2 } },
+      ]);
+    const insightsContext = { params: Promise.resolve({ path: [organizationId, "reports", "insights"] }) };
+    const insightsRequest = new Request(
+      `http://localhost/api/v1/organizations/${organizationId}/reports/insights?from=2026-02-01&to=2026-02-28`,
+    );
+    const response = await GET(insightsRequest, insightsContext);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.data).toHaveLength(1);
+    expect(body.data[0]).toMatchObject({
+      type: "CATEGORY_SPEND_INCREASE",
+      category: "Travel",
+      current: { amountMinor: "18000", expenseCount: 3 },
+      previous: { amountMinor: "10000", expenseCount: 2 },
+      changePercentTenths: 800,
+    });
+    expect(body.meta.previousPeriod).toMatchObject({
+      from: "2026-01-04",
+      to: "2026-01-31",
+    });
+    expect(mocks.groupBy).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      by: ["category", "status"],
+      where: expect.objectContaining({
+        organizationId,
+        currency: "USD",
+        expenseDate: { gte: new Date("2026-02-01T00:00:00.000Z"), lt: new Date("2026-03-01T00:00:00.000Z") },
+      }),
+    }));
+    expect(mocks.groupBy).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      where: expect.objectContaining({
+        organizationId,
+        currency: "USD",
+        expenseDate: { gte: new Date("2026-01-04T00:00:00.000Z"), lt: new Date("2026-02-01T00:00:00.000Z") },
+      }),
+    }));
+  });
+
+  it("rejects invalid insight dates before querying the ledger", async () => {
+    const insightsContext = { params: Promise.resolve({ path: [organizationId, "reports", "insights"] }) };
+    const insightsRequest = new Request(
+      `http://localhost/api/v1/organizations/${organizationId}/reports/insights?from=2026-02-30&to=2026-03-01`,
+    );
+    const response = await GET(insightsRequest, insightsContext);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: "INVALID_REPORT_PERIOD" } });
+    expect(mocks.groupBy).not.toHaveBeenCalled();
+  });
+
 });
