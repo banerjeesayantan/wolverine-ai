@@ -693,8 +693,8 @@ describe("corporate tenant integrity constraints", () => {
       // acquire the organization lock, inspect committed active periods, then activate.
       const activate = async (client, budgetId, started) => {
         await client.query("BEGIN");
-        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [organizationId]);
         started?.();
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [organizationId]);
         const current = await client.query(
           'SELECT "id","periodStart","periodEnd","status" FROM "corporate_budget_plans" WHERE "id"=$1 AND "organizationId"=$2 AND "status"=\'DRAFT\' FOR UPDATE',
           [budgetId, organizationId],
