@@ -107,7 +107,7 @@ describe("corporate AI action proposal authorization and execution", () => {
     }));
     mocks.budgetFindFirst.mockResolvedValue(budget);
     mocks.departmentCount.mockResolvedValue(1);
-    mocks.proposalUpsert.mockResolvedValue(baseProposal);
+    mocks.proposalUpsert.mockImplementation(async ({ create }) => ({ ...baseProposal, ...create }));
     mocks.transaction.mockImplementation(async (callback) => callback(tx));
     mocks.queryRaw.mockResolvedValue([]);
     mocks.proposalFindFirst.mockResolvedValue(baseProposal);
