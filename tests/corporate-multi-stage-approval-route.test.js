@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   upsertNotification: vi.fn(),
   upsertOutbox: vi.fn(),
   transaction: vi.fn(),
+  queryRaw: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -97,7 +98,7 @@ describe("corporate multi-stage approval decisions", () => {
       corporateNotification: { upsert: mocks.upsertNotification },
       corporateNotificationOutbox: { upsert: mocks.upsertOutbox },
       organizationMember: { findFirst: mocks.findMembership, findMany: mocks.findStageMembers },
-      $queryRaw: vi.fn().mockResolvedValue([]),
+      $queryRaw: mocks.queryRaw,
     }));
   });
 
@@ -112,6 +113,7 @@ describe("corporate multi-stage approval decisions", () => {
     );
 
     expect(response.status).toBe(200);
+    expect(mocks.queryRaw).toHaveBeenCalledOnce();
     expect(mocks.updateStep).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: "step-1" },
       data: expect.objectContaining({ status: "APPROVED", decidedById: user.id }),
