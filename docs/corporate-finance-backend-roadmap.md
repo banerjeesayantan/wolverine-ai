@@ -26,14 +26,14 @@ Add:
 
 Gate: focused tests + full lint/unit/build/Postgres integration CI pass; PR reviewed and remains unmerged pending approval.
 
-## 2. Scheduled reports and bounded export jobs — NOT STARTED
+## 2. Scheduled reports and bounded export jobs — IN PROGRESS (schedule foundation)
 Inspect:
 - `prisma/schema.prisma`, `prisma/migrations/`
 - existing Inngest route/worker and scheduled notification/cleanup conventions
 - `lib/corporate/report-snapshot-service.js`, `lib/corporate/reports.js`
 - organization API route, `tests/`, `tests/integration/`
 
-Likely additions (confirm conventions and schema before coding):
+Started on branch `feat/corporate-scheduled-reports`, based on the current PR #20 head so the snapshot API dependency remains intact. Added the `CorporateReportSchedule` model and migration, plus `lib/corporate/report-schedules.js` validation and `tests/corporate-report-schedules.test.js`. This is only the schedule persistence/validation foundation; no scheduler worker or export-job processing is claimed yet.\n\nLikely additions (confirm conventions and schema before coding):
 - migration and Prisma models for organization-owned schedules/export jobs, only if existing models are insufficient;
 - `lib/corporate/report-schedules.js`;
 - `lib/corporate/report-export-jobs.js`;
