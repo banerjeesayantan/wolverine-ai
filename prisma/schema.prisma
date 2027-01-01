@@ -1046,6 +1046,7 @@ model CorporateReportSchedule {
   createdBy      User                             @relation("CorporateReportScheduleCreator", fields: [createdById], references: [id], onDelete: Restrict)
   updatedById    String
   updatedBy      User                             @relation("CorporateReportScheduleUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  jobs           CorporateReportJob[]
   createdAt      DateTime                         @default(now())
   updatedAt      DateTime                         @updatedAt
 
