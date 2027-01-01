@@ -21,6 +21,7 @@ import { persistCorporateReportSnapshot } from "@/lib/corporate/report-snapshot-
 import { createCorporateReportScheduleInput } from "@/lib/corporate/report-schedules";
 import { nextCorporateReportRun } from "@/lib/corporate/report-job-processor";
 import { buildCorporateFinancialInsights } from "@/lib/corporate/financial-insights";
+import { corporateAIActionProposalDto, hashCorporateAIActionPayload, normalizeBudgetAllocationProposal } from "@/lib/corporate/ai-action-proposals";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
@@ -552,6 +553,170 @@ async function route(request, path) {
   const where = { organizationId };
   const currency = organization.currency;
   const query = new URL(request.url).searchParams;
+  // AI proposals are never executable by the proposer. A separate finance
+  // administrator must approve, and approval atomically applies the exact
+  // versioned budget allocation snapshot captured by the proposal.
+  if (resource === "ai-actions" && !write) {
+    const privileged = canManageDepartments(role) || canDecideExpenses(role);
+    if (!privileged && !id) {
+      const own = await db.corporateAIActionProposal.findMany({
+        where: { organizationId, proposedById: user.id },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50,
+      });
+      return { data: own.map(corporateAIActionProposalDto), meta: { limit: 50 } };
+    }
+    if (!privileged) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot view AI action proposals.");
+    if (id) {
+      const proposal = await db.corporateAIActionProposal.findFirst({ where: { id, organizationId } });
+      if (!proposal) throw new ApiError(404, "NOT_FOUND", "AI action proposal not found.");
+      return { data: corporateAIActionProposalDto(proposal) };
+    }
+    const limitRaw = query.get("limit");
+    const limit = limitRaw === null ? 50 : Number(limitRaw);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new ApiError(400, "INVALID_PAGE_SIZE", "Page size must be between 1 and 100.");
+    const proposals = await db.corporateAIActionProposal.findMany({
+      where: { organizationId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit,
+    });
+    return { data: proposals.map(corporateAIActionProposalDto), meta: { limit } };
+  }
+
+  if (write && resource === "ai-actions" && !id) {
+    if (!canSubmitExpenses(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot propose corporate AI actions.");
+    const rawKey = request.headers.get("idempotency-key");
+    if (!rawKey) throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "An Idempotency-Key header is required.");
+    const idempotencyKey = text.parse(rawKey);
+    const body = z.object({
+      actionType: z.literal("BUDGET_ALLOCATION_ADJUSTMENT"),
+      budgetPlanId: text,
+      expectedVersion: z.number().int().positive(),
+      allocations: z.array(z.object({ departmentId: text, allocatedMinor: minor }).strict()).max(500),
+      reason: z.string().trim().min(1).max(500),
+    }).strict().parse(await request.json());
+    const allocations = normalizeBudgetAllocationProposal({ allocations: body.allocations });
+    const payload = { allocations };
+    const payloadHash = hashCorporateAIActionPayload({ actionType: body.actionType, budgetPlanId: body.budgetPlanId, expectedVersion: body.expectedVersion, payload, reason: body.reason });
+    const budget = await db.budgetPlan.findFirst({
+      where: { id: body.budgetPlanId, organizationId },
+      select: { id: true, version: true, totalMinor: true, status: true, currency: true },
+    });
+    if (!budget) throw new ApiError(404, "NOT_FOUND", "Budget plan not found in this organization.");
+    if (budget.status === "CLOSED") throw new ApiError(409, "BUDGET_CLOSED", "Closed budgets cannot receive AI proposals.");
+    if (budget.version !== body.expectedVersion) throw new ApiError(409, "VERSION_CONFLICT", "Budget changed. Refresh before creating an AI proposal.");
+    const departmentIds = allocations.map((item) => item.departmentId);
+    const ownedDepartments = departmentIds.length
+      ? await db.department.count({ where: { organizationId, id: { in: departmentIds } } })
+      : 0;
+    if (ownedDepartments !== departmentIds.length) throw new ApiError(404, "DEPARTMENT_NOT_FOUND", "One or more proposed departments do not belong to this organization.");
+    const proposedTotal = allocations.reduce((total, item) => total + BigInt(item.allocatedMinor), 0n);
+    if (proposedTotal > budget.totalMinor) throw new ApiError(400, "ALLOCATIONS_EXCEED_TOTAL", "Proposed department allocations cannot exceed the budget total.");
+    const proposal = await db.corporateAIActionProposal.upsert({
+      where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
+      update: {},
+      create: {
+        organizationId, actionType: body.actionType, targetId: budget.id,
+        expectedVersion: body.expectedVersion, payload, payloadHash, reason: body.reason,
+        idempotencyKey, proposedById: user.id,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      },
+    });
+    if (proposal.payloadHash !== payloadHash || proposal.targetId !== budget.id || proposal.reason !== body.reason
+      || proposal.expectedVersion !== body.expectedVersion || proposal.actionType !== body.actionType) {
+      throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different AI action.");
+    }
+    return { data: corporateAIActionProposalDto(proposal) };
+  }
+
+  if (write && resource === "ai-actions" && id && (action === "approve" || action === "reject")) {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Only organization finance administrators can decide AI action proposals.");
+    const body = z.object({ reason: z.string().trim().min(1).max(500) }).strict().parse(await request.json());
+    const result = await db.$transaction(async (tx) => {
+      const proposal = await tx.corporateAIActionProposal.findFirst({ where: { id, organizationId } });
+      if (!proposal) throw new ApiError(404, "NOT_FOUND", "AI action proposal not found.");
+      if (proposal.status === "EXECUTED" || proposal.status === "REJECTED" || proposal.status === "EXPIRED" || proposal.status === "STALE") {
+        return { proposal, terminal: true };
+      }
+      if (proposal.proposedById === user.id) throw new ApiError(403, "SELF_APPROVAL_NOT_ALLOWED", "The person who proposed an AI action cannot approve or reject it.");
+      if (proposal.expiresAt <= new Date()) {
+        const expired = await tx.corporateAIActionProposal.updateMany({
+          where: { id, organizationId, status: "PENDING" }, data: { status: "EXPIRED", decidedById: user.id, decisionReason: "Proposal expired before decision." },
+        });
+        const current = await tx.corporateAIActionProposal.findFirst({ where: { id, organizationId } });
+        return { proposal: current, terminal: true, expired: expired.count === 1 };
+      }
+      if (proposal.status !== "PENDING") throw new ApiError(409, "PROPOSAL_NOT_PENDING", "Only pending AI action proposals can be decided.");
+      if (action === "reject") {
+        const changed = await tx.corporateAIActionProposal.updateMany({
+          where: { id, organizationId, status: "PENDING" },
+          data: { status: "REJECTED", decidedById: user.id, decisionReason: body.reason },
+        });
+        if (changed.count !== 1) throw new ApiError(409, "PROPOSAL_ALREADY_DECIDED", "This proposal was already decided.");
+        return { proposal: await tx.corporateAIActionProposal.findFirst({ where: { id, organizationId } }), terminal: true };
+      }
+
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
+      const budget = await tx.budgetPlan.findFirst({
+        where: { id: proposal.targetId, organizationId },
+        include: { allocations: true },
+      });
+      if (!budget || budget.version !== proposal.expectedVersion || budget.status === "CLOSED") {
+        await tx.corporateAIActionProposal.updateMany({
+          where: { id, organizationId, status: "PENDING" },
+          data: { status: "STALE", decidedById: user.id, decisionReason: "Target budget changed or is no longer editable." },
+        });
+        return { proposal: await tx.corporateAIActionProposal.findFirst({ where: { id, organizationId } }), terminal: true, stale: true };
+      }
+      const allocations = normalizeBudgetAllocationProposal(proposal.payload);
+      const departmentIds = allocations.map((item) => item.departmentId);
+      const ownedDepartments = departmentIds.length
+        ? await tx.department.count({ where: { organizationId, id: { in: departmentIds } } })
+        : 0;
+      if (ownedDepartments !== departmentIds.length) {
+        await tx.corporateAIActionProposal.updateMany({
+          where: { id, organizationId, status: "PENDING" },
+          data: { status: "STALE", decidedById: user.id, decisionReason: "A proposed department is no longer in this organization." },
+        });
+        return { proposal: await tx.corporateAIActionProposal.findFirst({ where: { id, organizationId } }), terminal: true, stale: true };
+      }
+      const allocatedTotal = allocations.reduce((total, item) => total + BigInt(item.allocatedMinor), 0n);
+      if (allocatedTotal > budget.totalMinor) throw new ApiError(409, "ALLOCATIONS_EXCEED_TOTAL", "Proposed allocations now exceed the current budget total.");
+      const nextVersion = budget.version + 1;
+      const updated = await tx.budgetPlan.updateMany({
+        where: { id: budget.id, organizationId, version: proposal.expectedVersion, status: { in: ["DRAFT", "ACTIVE"] } },
+        data: { version: { increment: 1 } },
+      });
+      if (!updated.count) {
+        await tx.corporateAIActionProposal.updateMany({
+          where: { id, organizationId, status: "PENDING" },
+          data: { status: "STALE", decidedById: user.id, decisionReason: "Target budget changed during approval." },
+        });
+        return { proposal: await tx.corporateAIActionProposal.findFirst({ where: { id, organizationId } }), terminal: true, stale: true };
+      }
+      await tx.budgetPlanAllocation.deleteMany({ where: { budgetPlanId: budget.id } });
+      if (allocations.length) await tx.budgetPlanAllocation.createMany({
+        data: allocations.map((item) => ({ budgetPlanId: budget.id, departmentId: item.departmentId, allocatedMinor: BigInt(item.allocatedMinor) })),
+      });
+      const snapshot = {
+        name: budget.name, fiscalYear: budget.fiscalYear,
+        periodStart: budget.periodStart.toISOString(), periodEnd: budget.periodEnd.toISOString(),
+        currency: budget.currency, totalMinor: minorDto(budget.totalMinor), status: budget.status, allocations,
+      };
+      await tx.budgetRevision.create({
+        data: {
+          budgetPlanId: budget.id, version: nextVersion, totalMinor: budget.totalMinor,
+          allocations, snapshot, action: "AI_APPROVED_ALLOCATION_ADJUSTMENT",
+          reason: proposal.reason, actorId: user.id, idempotencyKey: `ai-action:${proposal.id}`,
+        },
+      });
+      const changedProposal = await tx.corporateAIActionProposal.updateMany({
+        where: { id, organizationId, status: "PENDING" },
+        data: { status: "EXECUTED", decidedById: user.id, decisionReason: body.reason, executedAt: new Date() },
+      });
+      if (changedProposal.count !== 1) throw new ApiError(409, "PROPOSAL_ALREADY_DECIDED", "This proposal was already decided.");
+      return { proposal: await tx.corporateAIActionProposal.findFirst({ where: { id, organizationId } }), terminal: true };
+    });
+    return { data: corporateAIActionProposalDto(result.proposal), stale: Boolean(result.stale) };
+  }
+
   const q = query.get("q")?.toLowerCase();
   const status = query.get("status");
 
