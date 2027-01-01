@@ -53,6 +53,8 @@ model User {
   corporateReportJobsRequested CorporateReportJob[] @relation("CorporateReportJobRequester")
   decidedCorporateExpenseApprovalSteps CorporateExpenseApprovalStep[] @relation("CorporateExpenseApprovalStepDecider")
   createdCorporateApprovalPolicies CorporateApprovalPolicy[] @relation("CorporateApprovalPolicyCreator")
+  proposedCorporateAIActions CorporateAIActionProposal[] @relation("CorporateAIActionProposer")
+  decidedCorporateAIActions CorporateAIActionProposal[] @relation("CorporateAIActionDecider")
   updatedCorporateApprovalPolicies CorporateApprovalPolicy[] @relation("CorporateApprovalPolicyUpdater")
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
@@ -321,6 +323,7 @@ model Organization {
   reportJobs               CorporateReportJob[]
   approvalPolicy           CorporateApprovalPolicy?
   expenseApprovalSteps     CorporateExpenseApprovalStep[]
+  aiActionProposals        CorporateAIActionProposal[]
   version                 Int          @default(1)
 }
 
@@ -702,6 +705,18 @@ enum CorporateApprovalAssignmentStatus {
   COMPLETED
 }
 
+enum CorporateAIActionType {
+  BUDGET_ALLOCATION_ADJUSTMENT
+}
+
+enum CorporateAIActionStatus {
+  PENDING
+  EXECUTED
+  REJECTED
+  EXPIRED
+  STALE
+}
+
 model CorporateApprovalPolicy {
   id             String       @id @default(uuid())
   organizationId String       @unique
@@ -1000,6 +1015,35 @@ model CorporateVendorEvent {
 
 
 /// Immutable point-in-time output of a server-generated corporate report.
+
+model CorporateAIActionProposal {
+  id             String                @id @default(uuid())
+  organizationId String
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actionType     CorporateAIActionType
+  status         CorporateAIActionStatus @default(PENDING)
+  targetId       String
+  expectedVersion Int
+  payload        Json
+  payloadHash    String                @db.VarChar(64)
+  reason         String                @db.VarChar(500)
+  idempotencyKey String
+  proposedById   String
+  proposedBy     User                  @relation("CorporateAIActionProposer", fields: [proposedById], references: [id], onDelete: Restrict)
+  decidedById    String?
+  decidedBy      User?                 @relation("CorporateAIActionDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  decisionReason String?               @db.VarChar(500)
+  expiresAt      DateTime
+  executedAt     DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, status, createdAt])
+  @@index([organizationId, targetId, createdAt])
+  @@map("corporate_ai_action_proposals")
+}
+
 model CorporateReportSnapshot {
   id             String       @id @default(uuid())
   organizationId String
