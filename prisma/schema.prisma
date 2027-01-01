@@ -1080,6 +1080,7 @@ model CorporateReportJob {
   requestedBy    User                     @relation("CorporateReportJobRequester", fields: [requestedById], references: [id], onDelete: Restrict)
   type           CorporateReportJobType
   reportKey      String                   @db.VarChar(64)
+  timezone       String                   @default("UTC") @db.VarChar(64)
   periodStart    DateTime
   periodEnd      DateTime
   status         CorporateReportJobStatus @default(PENDING)
