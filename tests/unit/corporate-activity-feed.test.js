@@ -151,6 +151,23 @@ describe("corporate organization activity feed", () => {
   });
 
 
+  it("retains a deleted receipt in the activity feed without exposing its storage key", async () => {
+    mocks.receiptEvents.mockResolvedValue([{
+      id: "receipt-delete-event", expenseId: "expense-1", createdAt: now, actorId: "actor-1",
+      action: "DELETED", fileName: "receipt.png", contentType: "image/png", sizeBytes: 256,
+      sha256: "b".repeat(64), storageProvider: "r2", objectKey: "private/object/key",
+      expense: { id: "expense-1", merchant: "Travel" },
+    }]);
+
+    const result = await getCorporateActivityFeed({ organizationId, resourceType: "receipt" });
+
+    expect(result.items[0]).toMatchObject({
+      id: "receipt-delete-event", resourceType: "receipt", resourceId: "expense-1",
+      action: "DELETED", actor: { id: "actor-1", name: "Finance Admin" },
+    });
+    expect(JSON.stringify(result.items[0])).not.toContain("private/object/key");
+  });
+
   it("includes immutable membership and invitation lifecycle events without exposing invitation secrets", async () => {
     mocks.membershipEvents.mockResolvedValue([{
       id: "membership-event-1", createdAt: now, action: "INVITED", actorId: "actor-1",
