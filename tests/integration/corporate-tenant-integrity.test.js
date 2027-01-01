@@ -679,6 +679,10 @@ describe("corporate tenant integrity constraints", () => {
         'INSERT INTO "Organization" ("id","ownerId","name") VALUES ($1,$2,$3)',
         [organizationId, actorId, "Concurrent budget activation"],
       );
+      await seed.query(
+        `INSERT INTO "organization_members" ("id","organizationId","userId","role","status","updatedAt") VALUES ($1,$2,$3,'OWNER','ACTIVE',NOW())`,
+        [randomUUID(), organizationId, actorId],
+      );
       for (const [id, name, key] of [
         [firstBudgetId, "First competing plan", `first-${firstBudgetId}`],
         [secondBudgetId, "Second competing plan", `second-${secondBudgetId}`],
