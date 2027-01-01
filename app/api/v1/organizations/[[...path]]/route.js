@@ -18,6 +18,8 @@ import { getCorporateActivityFeed } from "@/lib/corporate/activity-feed";
 import { deliverCorporateNotification } from "@/lib/corporate/notification-delivery";
 import { toCsv } from "@/lib/corporate/csv";
 import { persistCorporateReportSnapshot } from "@/lib/corporate/report-snapshot-service";
+import { createCorporateReportScheduleInput } from "@/lib/corporate/report-schedules";
+import { nextCorporateReportRun } from "@/lib/corporate/report-job-processor";
 
 function corsHeaders(request) {
   const configuredOrigin = process.env.FRONTEND_ORIGIN || (
@@ -619,6 +621,83 @@ async function route(request, path) {
         "X-Content-Type-Options": "nosniff",
       },
     });
+  }
+
+  if (resource === "reports" && id === "schedules" && !write) {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot view report schedules.");
+    const schedules = await db.corporateReportSchedule.findMany({
+      where: { organizationId }, orderBy: [{ nextRunAt: "asc" }, { id: "asc" }], take: 100,
+      select: { id: true, organizationId: true, reportKey: true, frequency: true, timezone: true, hour: true, minute: true, weekday: true, dayOfMonth: true, nextRunAt: true, lastRunAt: true, enabled: true, version: true, createdAt: true, updatedAt: true },
+    });
+    return { data: schedules };
+  }
+  if (resource === "reports" && id === "schedules" && write) {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage report schedules.");
+    const body = z.object({
+      reportKey: z.enum(["overview", "department-spend", "project-spend", "vendor-spend", "category-spend"]),
+      frequency: z.enum(["DAILY", "WEEKLY", "MONTHLY"]),
+      timezone: z.string().trim().min(1).max(64),
+      hour: z.number().int().min(0).max(23), minute: z.number().int().min(0).max(59),
+      weekday: z.number().int().min(0).max(6).nullable().optional(),
+      dayOfMonth: z.number().int().min(1).max(31).nullable().optional(),
+      idempotencyKey: z.string().trim().min(1).max(200),
+    }).strict().parse(await request.json());
+    const input = createCorporateReportScheduleInput({
+      ...body, organizationId, nextRunAt: new Date(Date.now() - 1),
+      createdById: user.id, updatedById: user.id,
+    });
+    const nextRunAt = nextCorporateReportRun(input, new Date());
+    const schedule = await db.corporateReportSchedule.create({
+      data: { ...input, nextRunAt },
+      select: { id: true, organizationId: true, reportKey: true, frequency: true, timezone: true, hour: true, minute: true, weekday: true, dayOfMonth: true, nextRunAt: true, enabled: true, version: true, createdAt: true },
+    });
+    return { data: schedule };
+  }
+  if (resource === "reports" && id === "schedules" && action && write) {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot manage report schedules.");
+    const body = z.object({ enabled: z.boolean(), expectedVersion: z.number().int().positive() }).strict().parse(await request.json());
+    const updated = await db.corporateReportSchedule.updateMany({
+      where: { id: action, organizationId, version: body.expectedVersion },
+      data: { enabled: body.enabled, version: { increment: 1 }, updatedById: user.id },
+    });
+    if (!updated.count) throw new ApiError(409, "VERSION_CONFLICT", "The report schedule changed or does not exist.");
+    return { data: await db.corporateReportSchedule.findFirst({ where: { id: action, organizationId }, select: { id: true, enabled: true, version: true, nextRunAt: true } }) };
+  }
+
+  if (resource === "reports" && id === "exports" && !write) {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot view report exports.");
+    if (action) {
+      const job = await db.corporateReportJob.findFirst({
+        where: { id: action, organizationId, type: "EXPORT" },
+        select: { id: true, status: true, reportKey: true, periodStart: true, periodEnd: true, result: true, resultSha256: true, errorCode: true, attempts: true, createdAt: true, completedAt: true },
+      });
+      if (!job) throw new ApiError(404, "NOT_FOUND", "Report export job not found.");
+      return { data: job };
+    }
+    const jobs = await db.corporateReportJob.findMany({
+      where: { organizationId, type: "EXPORT" }, orderBy: { createdAt: "desc" }, take: 50,
+      select: { id: true, status: true, reportKey: true, periodStart: true, periodEnd: true, resultSha256: true, errorCode: true, attempts: true, createdAt: true, completedAt: true },
+    });
+    return { data: jobs };
+  }
+  if (resource === "reports" && id === "exports" && write && !action) {
+    if (!canManageDepartments(role)) throw new ApiError(403, "FORBIDDEN", "Your organization role cannot request report exports.");
+    const body = z.object({
+      reportKey: z.enum(["overview", "department-spend", "project-spend", "vendor-spend", "category-spend"]),
+      from: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+      to: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+      idempotencyKey: z.string().trim().min(1).max(200),
+    }).strict().parse(await request.json());
+    const periodStart = new Date(`${body.from}T00:00:00.000Z`);
+    const periodEnd = new Date(Date.parse(`${body.to}T00:00:00.000Z`) + 86400000);
+    if (Number.isNaN(periodStart.getTime()) || periodEnd <= periodStart || periodEnd.getTime() - periodStart.getTime() > 366 * 2 * 86400000) {
+      throw new ApiError(400, "INVALID_REPORT_PERIOD", "Export periods must be valid and no longer than 24 months.");
+    }
+    const job = await db.corporateReportJob.create({
+      data: { organizationId, requestedById: user.id, type: "EXPORT", reportKey: body.reportKey, periodStart, periodEnd, idempotencyKey: `export:${body.idempotencyKey}` },
+      select: { id: true, status: true, reportKey: true, periodStart: true, periodEnd: true, createdAt: true },
+    });
+    return { data: job };
   }
 
   if (resource === "reports" && id === "snapshots" && !write) {
