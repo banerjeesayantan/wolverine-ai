@@ -325,6 +325,10 @@ async function review(request, user, organizationId, expenseId, role) {
   const where = { id: expenseId, organizationId };
   const include = { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } }, approvalSteps: { orderBy: { sequence: "asc" } } };
   return db.$transaction(async (tx) => {
+    // Serialize decisions with reviewer assignment/delegation for this expense.
+    // The version-guarded update below remains the final optimistic concurrency
+    // check; this lock also makes same-key retries observe the committed event.
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${expenseId}))`;
     const currentExpense = await tx.expense.findFirst({ where });
     if (!currentExpense) throw new ApiError(404, "NOT_FOUND", "Expense not found.");
     if (currentExpense.employeeId === user.id) throw new ApiError(403, "SELF_REVIEW_NOT_ALLOWED", "An expense submitter cannot approve or reject their own expense.");
