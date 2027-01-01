@@ -88,6 +88,7 @@ describe("corporate receipt object cleanup", () => {
 
   it("dead-letters an expired lease already at the retry ceiling without reclaiming it", async () => {
     mocks.findMany.mockResolvedValue([]); // exhausted leases are terminalized before the scan
+    mocks.updateMany.mockResolvedValueOnce({ count: 1 }); // one expired lease was moved to DEAD
 
     const result = await dispatchPendingCorporateReceiptObjectCleanups();
 
