@@ -304,6 +304,7 @@ model Organization {
   expensePolicy         CorporateExpensePolicy?
   receipts              CorporateExpenseReceipt[]
   receiptEvents         CorporateExpenseReceiptEvent[]
+  receiptObjectCleanupTasks CorporateReceiptObjectCleanup[]
   approvalAssignments   CorporateApprovalAssignment[]
   notifications          CorporateNotification[]
   projects                CorporateProject[]
@@ -623,6 +624,26 @@ model BudgetRevision {
   @@map("corporate_budget_revisions")
 }
 
+
+model CorporateReceiptObjectCleanup {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  objectKey      String       @unique
+  status         String       @default("PENDING") @db.VarChar(16)
+  attempts       Int          @default(0)
+  availableAt    DateTime     @default(now())
+  lockedUntil    DateTime?
+  lockToken      String?
+  lastError      String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  completedAt    DateTime?
+
+  @@index([status, availableAt, createdAt])
+  @@index([status, lockedUntil])
+  @@map("corporate_receipt_object_cleanups")
+}
 
 model CorporateExpenseReceiptEvent {
   id             String       @id @default(uuid())
