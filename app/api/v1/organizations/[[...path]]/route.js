@@ -635,6 +635,11 @@ async function route(request, path) {
       const proposal = await tx.corporateAIActionProposal.findFirst({ where: { id, organizationId } });
       if (!proposal) throw new ApiError(404, "NOT_FOUND", "AI action proposal not found.");
       if (proposal.status === "EXECUTED" || proposal.status === "REJECTED" || proposal.status === "EXPIRED" || proposal.status === "STALE") {
+        const sameDecision = (action === "approve" && proposal.status === "EXECUTED")
+          || (action === "reject" && proposal.status === "REJECTED");
+        if (!sameDecision) {
+          throw new ApiError(409, "PROPOSAL_ALREADY_TERMINAL", "This AI action proposal has already reached a different terminal outcome.");
+        }
         return { proposal, terminal: true };
       }
       if (proposal.proposedById === user.id) throw new ApiError(403, "SELF_APPROVAL_NOT_ALLOWED", "The person who proposed an AI action cannot approve or reject it.");
@@ -658,7 +663,14 @@ async function route(request, path) {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`;
       const lockedProposal = await tx.corporateAIActionProposal.findFirst({ where: { id, organizationId } });
       if (!lockedProposal) throw new ApiError(404, "NOT_FOUND", "AI action proposal not found.");
-      if (lockedProposal.status !== "PENDING") return { proposal: lockedProposal, terminal: true };
+      if (lockedProposal.status !== "PENDING") {
+        const sameDecision = (action === "approve" && lockedProposal.status === "EXECUTED")
+          || (action === "reject" && lockedProposal.status === "REJECTED");
+        if (!sameDecision) {
+          throw new ApiError(409, "PROPOSAL_ALREADY_TERMINAL", "This AI action proposal has already reached a different terminal outcome.");
+        }
+        return { proposal: lockedProposal, terminal: true };
+      }
       if (lockedProposal.expiresAt <= new Date()) {
         await tx.corporateAIActionProposal.updateMany({
           where: { id, organizationId, status: "PENDING" },
