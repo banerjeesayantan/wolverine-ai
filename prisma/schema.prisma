@@ -27,6 +27,7 @@ model User {
   organizationMemberships OrganizationMember[]
   corporateMembershipEventsAsActor CorporateMembershipEvent[] @relation("CorporateMembershipEventActor")
   corporateMembershipEventsAsTarget CorporateMembershipEvent[] @relation("CorporateMembershipEventTarget")
+  corporateReceiptEvents CorporateExpenseReceiptEvent[] @relation("CorporateReceiptEventActor")
   sentOrganizationInvitations OrganizationInvitation[] @relation("OrganizationInvitedBy")
   createdCorporateBudgets BudgetPlan[] @relation("CorporateBudgetCreator")
   createdCorporateExpensePolicies CorporateExpensePolicy[] @relation("CorporateExpensePolicyCreatedBy")
@@ -302,6 +303,7 @@ model Organization {
   budgetPlans           BudgetPlan[]
   expensePolicy         CorporateExpensePolicy?
   receipts              CorporateExpenseReceipt[]
+  receiptEvents         CorporateExpenseReceiptEvent[]
   approvalAssignments   CorporateApprovalAssignment[]
   notifications          CorporateNotification[]
   projects                CorporateProject[]
@@ -486,6 +488,7 @@ model Expense {
   updatedAt       DateTime       @updatedAt
   events          ExpenseEvent[]
   receipt         CorporateExpenseReceipt?
+  receiptEvents   CorporateExpenseReceiptEvent[]
   approvalAssignments CorporateApprovalAssignment[]
   approvalSteps      CorporateExpenseApprovalStep[]
   projectId       String?
@@ -622,18 +625,21 @@ model BudgetRevision {
 
 
 model CorporateExpenseReceiptEvent {
-  id             String   @id @default(uuid())
+  id             String       @id @default(uuid())
   organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   expenseId      String
+  expense        Expense      @relation(fields: [expenseId], references: [id], onDelete: Cascade)
   actorId        String
-  action         String   @db.VarChar(16)
+  actor          User         @relation("CorporateReceiptEventActor", fields: [actorId], references: [id], onDelete: Restrict)
+  action         String       @db.VarChar(16)
   fileName       String
-  contentType    String
+  contentType    String       @db.VarChar(80)
   sizeBytes      Int
-  sha256         String
-  storageProvider String  @db.VarChar(16)
+  sha256         String       @db.VarChar(64)
+  storageProvider String      @db.VarChar(16)
   objectKey      String?
-  createdAt      DateTime @default(now())
+  createdAt      DateTime     @default(now())
 
   @@index([organizationId, createdAt, id])
   @@index([organizationId, expenseId, createdAt])
