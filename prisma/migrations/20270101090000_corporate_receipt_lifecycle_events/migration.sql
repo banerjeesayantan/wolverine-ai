@@ -44,11 +44,11 @@ SELECT
 FROM "corporate_expense_receipts" AS receipt;
 
 CREATE OR REPLACE FUNCTION prevent_corporate_expense_receipt_event_mutation()
-RETURNS trigger AS $
+RETURNS trigger AS $receipt_event$
 BEGIN
   RAISE EXCEPTION 'corporate expense receipt events are append-only';
 END;
-$$ LANGUAGE plpgsql;
+$receipt_event$ LANGUAGE plpgsql;
 
 CREATE TRIGGER "corporate_expense_receipt_events_append_only"
 BEFORE UPDATE OR DELETE ON "corporate_expense_receipt_events"
