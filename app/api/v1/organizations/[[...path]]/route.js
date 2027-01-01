@@ -1839,58 +1839,68 @@ async function route(request, path) {
     if (!rawIdempotencyKey) throw new ApiError(400, "INVALID_REQUEST", "Idempotency-Key header is required.");
     const idempotencyKey = text.parse(rawIdempotencyKey);
     const data = expenseInput.parse(await request.json());
-    if (!(await db.department.findFirst({ where: { id: data.departmentId, organizationId } }))) {
-      throw new ApiError(404, "NOT_FOUND", "Department not found.");
-    }
-    if (data.projectId) {
-      const project = await db.corporateProject.findFirst({ where: { id: data.projectId, organizationId, departmentId: data.departmentId }, select: { id: true, status: true } });
-      if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "Project not found in the selected department and organization.");
-      if (["COMPLETED","CANCELLED"].includes(project.status)) throw new ApiError(409, "PROJECT_NOT_OPEN", "Expenses cannot be assigned to a completed or cancelled project.");
-    }
-    if (data.vendorId) {
-      const vendor = await db.corporateVendor.findFirst({ where: { id: data.vendorId, organizationId }, select: { id: true, status: true } });
-      if (!vendor) throw new ApiError(404, "VENDOR_NOT_FOUND", "Vendor not found in this organization.");
-      if (vendor.status !== "ACTIVE") throw new ApiError(409, "VENDOR_NOT_ACTIVE", "Only active vendors can be assigned to new expenses.");
-    }
     const amountMinor = BigInt(data.amountMinor);
-    const [policy, approvalPolicy] = await Promise.all([
-      db.corporateExpensePolicy.findUnique({ where: { organizationId } }),
-      db.corporateApprovalPolicy.findUnique({ where: { organizationId }, include: { stages: { orderBy: { sequence: "asc" } } } }),
-    ]);
-    const policyFlags = evaluateExpensePolicy({ amountMinor, category: data.category }, policy);
-    const saved = await db.expense.upsert({
-      where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
-      update: {},
-      create: { ...data, amountMinor, organizationId, idempotencyKey, currency, employeeId: user.id, policyVersion: policy?.version ?? 0, policyFlags },
-      include: { vendor: { select: { id: true, code: true, name: true, status: true } } },
-    });
-    const sameRequest =
-      saved.employeeId === user.id &&
-      saved.departmentId === data.departmentId &&
-      (saved.projectId || null) === (data.projectId || null) &&
-      (saved.vendorId || null) === (data.vendorId || null) &&
-      saved.merchant === data.merchant &&
-      saved.category === data.category &&
-      saved.businessPurpose === data.businessPurpose &&
-      saved.expenseDate.getTime() === data.expenseDate.getTime() &&
-      saved.amountMinor === amountMinor &&
-      saved.currency === currency;
-    if (!sameRequest) {
-      throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different expense.");
-    }
-    if (approvalPolicy?.stages?.length) {
-      await db.corporateExpenseApprovalStep.createMany({
-        data: approvalPolicy.stages.map((stage) => ({
-          organizationId, expenseId: saved.id, sequence: stage.sequence,
-          requiredRole: stage.requiredRole, label: stage.label,
-        })),
-        skipDuplicates: true,
+    const saved = await db.$transaction(async (tx) => {
+      // Validate references and create the expense plus its immutable approval
+      // snapshot atomically. A failed stage insert must never leave an expense
+      // committed without the policy chain that governed its submission.
+      if (!(await tx.department.findFirst({ where: { id: data.departmentId, organizationId }, select: { id: true } }))) {
+        throw new ApiError(404, "NOT_FOUND", "Department not found.");
+      }
+      if (data.projectId) {
+        const project = await tx.corporateProject.findFirst({ where: { id: data.projectId, organizationId, departmentId: data.departmentId }, select: { id: true, status: true } });
+        if (!project) throw new ApiError(404, "PROJECT_NOT_FOUND", "Project not found in the selected department and organization.");
+        if (["COMPLETED","CANCELLED"].includes(project.status)) throw new ApiError(409, "PROJECT_NOT_OPEN", "Expenses cannot be assigned to a completed or cancelled project.");
+      }
+      if (data.vendorId) {
+        const vendor = await tx.corporateVendor.findFirst({ where: { id: data.vendorId, organizationId }, select: { id: true, status: true } });
+        if (!vendor) throw new ApiError(404, "VENDOR_NOT_FOUND", "Vendor not found in this organization.");
+        if (vendor.status !== "ACTIVE") throw new ApiError(409, "VENDOR_NOT_ACTIVE", "Only active vendors can be assigned to new expenses.");
+      }
+      const [policy, approvalPolicy] = await Promise.all([
+        tx.corporateExpensePolicy.findUnique({ where: { organizationId } }),
+        tx.corporateApprovalPolicy.findUnique({ where: { organizationId }, include: { stages: { orderBy: { sequence: "asc" } } } }),
+      ]);
+      const policyFlags = evaluateExpensePolicy({ amountMinor, category: data.category }, policy);
+      const expense = await tx.expense.upsert({
+        where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
+        update: {},
+        create: { ...data, amountMinor, organizationId, idempotencyKey, currency, employeeId: user.id, policyVersion: policy?.version ?? 0, policyFlags },
       });
-    }
-    const withApprovalStages = approvalPolicy?.stages?.length
-      ? await db.expense.findFirst({ where: { id: saved.id, organizationId }, include: { department: true, employee: true, vendor: { select: { id: true, code: true, name: true, status: true } }, approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } }, approvalSteps: { orderBy: { sequence: "asc" } } } })
-      : saved;
-    return { data: expenseDto(withApprovalStages) };
+      const sameRequest =
+        expense.employeeId === user.id &&
+        expense.departmentId === data.departmentId &&
+        (expense.projectId || null) === (data.projectId || null) &&
+        (expense.vendorId || null) === (data.vendorId || null) &&
+        expense.merchant === data.merchant &&
+        expense.category === data.category &&
+        expense.businessPurpose === data.businessPurpose &&
+        expense.expenseDate.getTime() === data.expenseDate.getTime() &&
+        expense.amountMinor === amountMinor &&
+        expense.currency === currency;
+      if (!sameRequest) {
+        throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different expense.");
+      }
+      if (approvalPolicy?.stages?.length) {
+        await tx.corporateExpenseApprovalStep.createMany({
+          data: approvalPolicy.stages.map((stage) => ({
+            organizationId, expenseId: expense.id, sequence: stage.sequence,
+            requiredRole: stage.requiredRole, label: stage.label,
+          })),
+          skipDuplicates: true,
+        });
+      }
+      return tx.expense.findFirst({
+        where: { id: expense.id, organizationId },
+        include: {
+          department: true, employee: true,
+          vendor: { select: { id: true, code: true, name: true, status: true } },
+          approvalAssignments: { where: { status: "ACTIVE" }, include: { reviewer: { select: { id: true, name: true, email: true } } } },
+          approvalSteps: { orderBy: { sequence: "asc" } },
+        },
+      });
+    });
+    return { data: expenseDto(saved) };
   }
   if (write && resource === "approvals" && id && (action === "assign" || action === "delegate")) {
     const data = assignmentInput.parse(await request.json());
