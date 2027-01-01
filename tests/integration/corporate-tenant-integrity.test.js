@@ -606,4 +606,56 @@ describe("corporate tenant integrity constraints", () => {
     });
   });
 
+  it("serializes concurrent corporate budget lifecycle transactions with the organization advisory lock", async () => {
+    const organizationId = `budget-lock-${randomUUID()}`;
+    const first = await pool.connect();
+    const second = await pool.connect();
+    const probe = await pool.connect();
+    let secondAttemptStarted;
+    const attemptStarted = new Promise((resolve) => { secondAttemptStarted = resolve; });
+    let secondLock;
+    try {
+      await first.query("BEGIN");
+      await first.query("SELECT pg_advisory_xact_lock(hashtext($1))", [organizationId]);
+
+      await second.query("BEGIN");
+      secondLock = (async () => {
+        secondAttemptStarted();
+        await second.query("SELECT pg_advisory_xact_lock(hashtext($1))", [organizationId]);
+      })();
+      await attemptStarted;
+
+      await probe.query("BEGIN");
+      const probeResult = await probe.query(
+        "SELECT pg_try_advisory_xact_lock(hashtext($1)) AS acquired",
+        [organizationId],
+      );
+      expect(probeResult.rows[0].acquired).toBe(false);
+      await probe.query("ROLLBACK");
+
+      await first.query("COMMIT");
+      await expect(secondLock).resolves.toBeUndefined();
+      const secondOwnsLock = await probe.query(
+        "SELECT pg_try_advisory_xact_lock(hashtext($1)) AS acquired",
+        [organizationId],
+      );
+      expect(secondOwnsLock.rows[0].acquired).toBe(false);
+      await second.query("COMMIT");
+
+      const available = await probe.query(
+        "SELECT pg_try_advisory_xact_lock(hashtext($1)) AS acquired",
+        [organizationId],
+      );
+      expect(available.rows[0].acquired).toBe(true);
+      await probe.query("ROLLBACK");
+    } finally {
+      await first.query("ROLLBACK").catch(() => {});
+      await second.query("ROLLBACK").catch(() => {});
+      await probe.query("ROLLBACK").catch(() => {});
+      first.release();
+      second.release();
+      probe.release();
+    }
+  });
+
 afterAll(async () => pool.end());
