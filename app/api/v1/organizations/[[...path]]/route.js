@@ -647,10 +647,16 @@ async function route(request, path) {
       createdById: user.id, updatedById: user.id,
     });
     const nextRunAt = nextCorporateReportRun(input, new Date());
-    const schedule = await db.corporateReportSchedule.create({
-      data: { ...input, nextRunAt },
+    const schedule = await db.corporateReportSchedule.upsert({
+      where: { organizationId_idempotencyKey: { organizationId, idempotencyKey: input.idempotencyKey } },
+      update: {},
+      create: { ...input, nextRunAt },
       select: { id: true, organizationId: true, reportKey: true, frequency: true, timezone: true, hour: true, minute: true, weekday: true, dayOfMonth: true, nextRunAt: true, enabled: true, version: true, createdAt: true },
     });
+    const sameRequest = schedule.reportKey === input.reportKey && schedule.frequency === input.frequency
+      && schedule.timezone === input.timezone && schedule.hour === input.hour && schedule.minute === input.minute
+      && schedule.weekday === input.weekday && schedule.dayOfMonth === input.dayOfMonth;
+    if (!sameRequest) throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different report schedule.");
     return { data: schedule };
   }
   if (resource === "reports" && id === "schedules" && action && write) {
@@ -693,10 +699,16 @@ async function route(request, path) {
     if (Number.isNaN(periodStart.getTime()) || periodEnd <= periodStart || periodEnd.getTime() - periodStart.getTime() > 366 * 2 * 86400000) {
       throw new ApiError(400, "INVALID_REPORT_PERIOD", "Export periods must be valid and no longer than 24 months.");
     }
-    const job = await db.corporateReportJob.create({
-      data: { organizationId, requestedById: user.id, type: "EXPORT", reportKey: body.reportKey, periodStart, periodEnd, idempotencyKey: `export:${body.idempotencyKey}` },
+    const idempotencyKey = `export:${body.idempotencyKey}`;
+    const job = await db.corporateReportJob.upsert({
+      where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
+      update: {},
+      create: { organizationId, requestedById: user.id, type: "EXPORT", reportKey: body.reportKey, periodStart, periodEnd, idempotencyKey },
       select: { id: true, status: true, reportKey: true, periodStart: true, periodEnd: true, createdAt: true },
     });
+    if (job.reportKey !== body.reportKey || job.periodStart.getTime() !== periodStart.getTime() || job.periodEnd.getTime() !== periodEnd.getTime()) {
+      throw new ApiError(409, "IDEMPOTENCY_KEY_REUSED", "This idempotency key was already used for a different report export.");
+    }
     return { data: job };
   }
 
