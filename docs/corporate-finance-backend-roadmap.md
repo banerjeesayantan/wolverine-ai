@@ -78,7 +78,7 @@ Gate: protected Clerk credentials configured outside chat; authenticated E2E act
 | Milestone | Status | Evidence / blocker |
 |---|---|---|
 | 1. Snapshot API hardening | In progress | PR #20 open; CI passed on inspected head; add route-level security tests. |
-| 2. Scheduled reports/exports | Not started | After milestone 1. |
+| 2. Scheduled reports/exports | Implementation pushed; CI pending | Stacked draft PR #21; migrations not applied to Neon; verify Prisma, PostgreSQL integration, worker and endpoint tests before merge. |
 | 3. Financial insights | Not started | Requires evidence-backed report contract. |
 | 4. Approval-gated AI actions | Not started | Requires explicit approval/audit design. |
 | 5. Receipt storage | Blocked externally | Cloudflare R2 activation and preview credentials. |
