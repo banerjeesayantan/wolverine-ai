@@ -694,9 +694,12 @@ async function route(request, path) {
       to: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
       idempotencyKey: z.string().trim().min(1).max(200),
     }).strict().parse(await request.json());
+    const validDate = (value) => /^\\d{4}-\\d{2}-\\d{2}$/.test(value)
+      && !Number.isNaN(Date.parse(`${value}T00:00:00.000Z`))
+      && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
     const periodStart = new Date(`${body.from}T00:00:00.000Z`);
     const periodEnd = new Date(Date.parse(`${body.to}T00:00:00.000Z`) + 86400000);
-    if (Number.isNaN(periodStart.getTime()) || periodEnd <= periodStart || periodEnd.getTime() - periodStart.getTime() > 366 * 2 * 86400000) {
+    if (!validDate(body.from) || !validDate(body.to) || periodEnd <= periodStart || periodEnd.getTime() - periodStart.getTime() > 366 * 2 * 86400000) {
       throw new ApiError(400, "INVALID_REPORT_PERIOD", "Export periods must be valid and no longer than 24 months.");
     }
     const idempotencyKey = `export:${body.idempotencyKey}`;
