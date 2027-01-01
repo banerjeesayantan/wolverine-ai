@@ -20,6 +20,7 @@ const item = { id: "cleanup-1", organizationId, objectKey, attempts: 0 };
 describe("corporate receipt object cleanup", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.updateMany.mockReset();
     mocks.findMany.mockResolvedValue([item]);
     mocks.updateMany.mockResolvedValue({ count: 1 });
     mocks.updateMany.mockResolvedValueOnce({ count: 0 }); // expired final-attempt lease sweep
@@ -88,6 +89,7 @@ describe("corporate receipt object cleanup", () => {
 
   it("dead-letters an expired lease already at the retry ceiling without reclaiming it", async () => {
     mocks.findMany.mockResolvedValue([]); // exhausted leases are terminalized before the scan
+    mocks.updateMany.mockReset();
     mocks.updateMany.mockResolvedValueOnce({ count: 1 }); // one expired lease was moved to DEAD
 
     const result = await dispatchPendingCorporateReceiptObjectCleanups();
