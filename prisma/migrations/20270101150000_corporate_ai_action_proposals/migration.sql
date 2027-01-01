@@ -34,7 +34,7 @@ ALTER TABLE "corporate_ai_action_proposals"
   FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "corporate_ai_action_proposals"
   ADD CONSTRAINT "corporate_ai_action_proposals_proposedById_fkey"
-  FOREIGN KEY ("proposedById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+  FOREIGN KEY ("proposedById") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "corporate_ai_action_proposals"
   ADD CONSTRAINT "corporate_ai_action_proposals_decidedById_fkey"
-  FOREIGN KEY ("decidedById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+  FOREIGN KEY ("decidedById") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
