@@ -632,7 +632,7 @@ async function route(request, path) {
     }
     const rawLimit = query.get("limit");
     const limit = rawLimit === null ? 25 : Number(rawLimit);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || (rawLimit !== null && !/^\\d+$/.test(rawLimit))) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || (rawLimit !== null && !/^\d+$/.test(rawLimit))) {
       throw new ApiError(400, "INVALID_PAGE_SIZE", "Snapshot page size must be between 1 and 100.");
     }
     const reportKey = query.get("reportKey");
