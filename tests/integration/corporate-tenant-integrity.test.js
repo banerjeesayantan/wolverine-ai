@@ -658,4 +658,110 @@ describe("corporate tenant integrity constraints", () => {
     }
   });
 
+
+  it("allows only one overlapping corporate budget activation under concurrent transactions", async () => {
+    const organizationId = `budget-activation-${randomUUID()}`;
+    const actorId = randomUUID();
+    const firstBudgetId = randomUUID();
+    const secondBudgetId = randomUUID();
+    const seed = await pool.connect();
+    const first = await pool.connect();
+    const second = await pool.connect();
+    let secondAttemptStarted;
+    const secondStarted = new Promise((resolve) => { secondAttemptStarted = resolve; });
+    let secondActivation;
+    try {
+      await seed.query(
+        'INSERT INTO "users" ("id","clerkUserId","email","updatedAt") VALUES ($1,$2,$3,NOW())',
+        [actorId, `budget-activation-${actorId}`, `budget-activation-${actorId}@example.test`],
+      );
+      await seed.query(
+        'INSERT INTO "Organization" ("id","ownerId","name") VALUES ($1,$2,$3)',
+        [organizationId, actorId, "Concurrent budget activation"],
+      );
+      for (const [id, name, key] of [
+        [firstBudgetId, "First competing plan", `first-${firstBudgetId}`],
+        [secondBudgetId, "Second competing plan", `second-${secondBudgetId}`],
+      ]) {
+        await seed.query(
+          'INSERT INTO "corporate_budget_plans" ("id","organizationId","name","fiscalYear","periodStart","periodEnd","currency","totalMinor","status","version","idempotencyKey","createdById","updatedAt") VALUES ($1,$2,$3,2027,NOW()-INTERVAL \'1 day\',NOW()+INTERVAL \'1 year\',\'USD\',100000,\'DRAFT\',1,$4,$5,NOW())',
+          [id, organizationId, name, key, actorId],
+        );
+      }
+
+      // Mirror the activation transaction's critical section and overlap predicate:
+      // acquire the organization lock, inspect committed active periods, then activate.
+      const activate = async (client, budgetId, started) => {
+        await client.query("BEGIN");
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [organizationId]);
+        started?.();
+        const current = await client.query(
+          'SELECT "id","periodStart","periodEnd","status" FROM "corporate_budget_plans" WHERE "id"=$1 AND "organizationId"=$2 AND "status"=\'DRAFT\' FOR UPDATE',
+          [budgetId, organizationId],
+        );
+        if (!current.rowCount) {
+          await client.query("COMMIT");
+          return false;
+        }
+        const overlap = await client.query(
+          'SELECT "id" FROM "corporate_budget_plans" WHERE "organizationId"=$1 AND "id"<>$2 AND "status"=\'ACTIVE\' AND "periodStart"<=$3 AND "periodEnd">=$4 LIMIT 1',
+          [organizationId, budgetId, current.rows[0].periodEnd, current.rows[0].periodStart],
+        );
+        if (overlap.rowCount) {
+          await client.query("COMMIT");
+          return false;
+        }
+        await client.query(
+          'UPDATE "corporate_budget_plans" SET "status"=\'ACTIVE\',"version"="version"+1,"updatedAt"=NOW() WHERE "id"=$1 AND "organizationId"=$2 AND "status"=\'DRAFT\' AND "version"=1',
+          [budgetId, organizationId],
+        );
+        await client.query("COMMIT");
+        return true;
+      };
+
+      await first.query("BEGIN");
+      await first.query("SELECT pg_advisory_xact_lock(hashtext($1))", [organizationId]);
+      const firstCurrent = await first.query(
+        'SELECT "periodStart","periodEnd" FROM "corporate_budget_plans" WHERE "id"=$1 AND "organizationId"=$2 AND "status"=\'DRAFT\' FOR UPDATE',
+        [firstBudgetId, organizationId],
+      );
+      const firstOverlap = await first.query(
+        'SELECT "id" FROM "corporate_budget_plans" WHERE "organizationId"=$1 AND "id"<>$2 AND "status"=\'ACTIVE\' AND "periodStart"<=$3 AND "periodEnd">=$4 LIMIT 1',
+        [organizationId, firstBudgetId, firstCurrent.rows[0].periodEnd, firstCurrent.rows[0].periodStart],
+      );
+      expect(firstOverlap.rowCount).toBe(0);
+      await first.query(
+        'UPDATE "corporate_budget_plans" SET "status"=\'ACTIVE\',"version"="version"+1,"updatedAt"=NOW() WHERE "id"=$1 AND "organizationId"=$2 AND "status"=\'DRAFT\' AND "version"=1',
+        [firstBudgetId, organizationId],
+      );
+
+      secondActivation = activate(second, secondBudgetId, secondAttemptStarted);
+      await secondStarted;
+      const probe = await seed.query(
+        "SELECT pg_try_advisory_xact_lock(hashtext($1)) AS acquired",
+        [organizationId],
+      );
+      expect(probe.rows[0].acquired).toBe(false);
+
+      await first.query("COMMIT");
+      await expect(secondActivation).resolves.toBe(false);
+
+      const active = await seed.query(
+        'SELECT "id" FROM "corporate_budget_plans" WHERE "organizationId"=$1 AND "status"=\'ACTIVE\' AND "periodStart"<=NOW()+INTERVAL \'1 year\' AND "periodEnd">=NOW()-INTERVAL \'1 day\'',
+        [organizationId],
+      );
+      expect(active.rows).toHaveLength(1);
+      expect(active.rows[0].id).toBe(firstBudgetId);
+    } finally {
+      await first.query("ROLLBACK").catch(() => {});
+      await second.query("ROLLBACK").catch(() => {});
+      await seed.query('DELETE FROM "corporate_budget_plans" WHERE "organizationId"=$1', [organizationId]).catch(() => {});
+      await seed.query('DELETE FROM "Organization" WHERE "id"=$1', [organizationId]).catch(() => {});
+      await seed.query('DELETE FROM "users" WHERE "id"=$1', [actorId]).catch(() => {});
+      first.release();
+      second.release();
+      seed.release();
+    }
+  });
+
 afterAll(async () => pool.end());
