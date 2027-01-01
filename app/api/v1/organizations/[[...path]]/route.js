@@ -809,11 +809,19 @@ async function route(request, path) {
     const stored = await putReceiptObject({ organizationId, expenseId: id, buffer, mimeType });
     let receipt;
     try {
-      receipt = await db.corporateExpenseReceipt.create({ data: {
-        organizationId, expenseId: id, uploadedById: user.id, fileName,
-        contentType: mimeType, sizeBytes: buffer.length, sha256,
-        storageProvider: stored.storageProvider, objectKey: stored.objectKey, data: stored.data,
-      }, select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } });
+      receipt = await db.$transaction(async (tx) => {
+        const created = await tx.corporateExpenseReceipt.create({ data: {
+          organizationId, expenseId: id, uploadedById: user.id, fileName,
+          contentType: mimeType, sizeBytes: buffer.length, sha256,
+          storageProvider: stored.storageProvider, objectKey: stored.objectKey, data: stored.data,
+        }, select: { id: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } });
+        await tx.corporateExpenseReceiptEvent.create({ data: {
+          organizationId, expenseId: id, actorId: user.id, action: "UPLOADED",
+          fileName, contentType: mimeType, sizeBytes: buffer.length, sha256,
+          storageProvider: stored.storageProvider, objectKey: stored.objectKey,
+        } });
+        return created;
+      });
     } catch (error) {
       if (stored.storageProvider === "r2" && stored.objectKey) {
         try { await deleteReceiptObject(stored.objectKey); } catch { /* orphan cleanup is handled operationally */ }
@@ -821,6 +829,43 @@ async function route(request, path) {
       throw error;
     }
     return { data: { ...receipt, state: "available", sha256 } };
+  }
+  if (resource === "expenses" && id && action === "receipt-delete" && write) {
+    const expense = await db.expense.findFirst({
+      where: { id, organizationId },
+      select: { id: true, employeeId: true, receipt: { select: {
+        id: true, fileName: true, contentType: true, sizeBytes: true, sha256: true,
+        storageProvider: true, objectKey: true,
+      } } },
+    });
+    if (!expense) throw new ApiError(404, "NOT_FOUND", "Expense not found.");
+    if (expense.employeeId !== user.id && !canManageDepartments(role) && !canDecideExpenses(role)) {
+      throw new ApiError(403, "FORBIDDEN", "You cannot remove a receipt from this expense.");
+    }
+    if (!expense.receipt) throw new ApiError(404, "RECEIPT_NOT_FOUND", "No receipt is attached to this expense.");
+    const receipt = expense.receipt;
+    await db.$transaction(async (tx) => {
+      const removed = await tx.corporateExpenseReceipt.deleteMany({
+        where: { id: receipt.id, expenseId: id, organizationId },
+      });
+      if (removed.count !== 1) throw new ApiError(409, "RECEIPT_CHANGED_CONCURRENTLY", "The receipt changed. Refresh before retrying.");
+      await tx.corporateExpenseReceiptEvent.create({ data: {
+        organizationId, expenseId: id, actorId: user.id, action: "DELETED",
+        fileName: receipt.fileName, contentType: receipt.contentType, sizeBytes: receipt.sizeBytes,
+        sha256: receipt.sha256, storageProvider: receipt.storageProvider, objectKey: receipt.objectKey,
+      } });
+    });
+    let storageCleanup = "not_required";
+    if (receipt.storageProvider === "r2" && receipt.objectKey) {
+      try {
+        await deleteReceiptObject(receipt.objectKey);
+        storageCleanup = "complete";
+      } catch {
+        // The append-only DELETED event retains the private object key for operational reconciliation.
+        storageCleanup = "pending";
+      }
+    }
+    return { data: { id: receipt.id, state: "deleted", storageCleanup } };
   }
   if (resource === "expenses" && id && action === "receipt" && request.method === "GET") {
     const receipt = await db.corporateExpenseReceipt.findFirst({
