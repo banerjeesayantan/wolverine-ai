@@ -97,6 +97,7 @@ describe("corporate multi-stage approval decisions", () => {
       corporateNotification: { upsert: mocks.upsertNotification },
       corporateNotificationOutbox: { upsert: mocks.upsertOutbox },
       organizationMember: { findFirst: mocks.findMembership, findMany: mocks.findStageMembers },
+      $queryRaw: vi.fn().mockResolvedValue([]),
     }));
   });
 
